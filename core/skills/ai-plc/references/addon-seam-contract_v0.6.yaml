@@ -327,7 +327,7 @@ types:
     meaning: 方式として持ち込むアドオンが排他の組に入るか（none は組の外の明示）。ブロックが無い＝宣言なし
     read: 判定関数は common の実ファイルの sha256 が binding の固定値と一致してから宣言を読む。合わなければ Hold
     unreadable: 読取の root が渡されない・読めないときは宣言なしとして扱う
-    undeclared: 宣言なしの持ち込みが組の1件（同梱の AIPM など）と一緒に選ばれたら Hold（本人の決定 2026-10-22）。組の1件が無ければ Hold しない
+    undeclared: 宣言なしの持ち込みが組の1件（同梱の AIPM など）と一緒に選ばれたら Hold。組の1件が無ければ Hold しない
     invalid: 印の数の不一致・未知の欄・未知の組は Hold
     change: 宣言を足すのは common の改版。hash が変わるので binding を作り直す（作り直すまで既存の Task は Hold）。AddonBinding・manifest の欄は増やさない
     trust: 作業データ。選択・書き込み・実行の許可にしない

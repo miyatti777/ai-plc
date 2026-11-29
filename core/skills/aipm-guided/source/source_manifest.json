@@ -4,7 +4,7 @@
   "commit": "2a7cdb8a77cb1b20e1325649faac0d7f177afb62",
   "commit_date": "2025-11-05T01:00:52Z",
   "acquired_on": "2026-10-07",
-  "method": "Authorized GitHub connector, fetch_file at pinned commit",
+  "method": "fetched at the pinned commit",
   "scope": "Only Init and adopted Discovery01-04; fixed source, unexecuted original commands",
   "files": [
     {

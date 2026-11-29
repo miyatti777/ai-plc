@@ -18,8 +18,8 @@ The machine-readable contract source is `case_matrix.json`. A full run requires:
 - zero temporary directories, worktrees, child processes, and transaction artifacts.
 
 Fault-oriented tests import the filesystem helper directly or use an isolated distribution copy.
-Production installer files are read-only during the run. A product failure remains a failing case and
-must be returned to T003/T004; the validation task must not patch the installer implementation.
+Production installer files are read-only during the run. A product failure remains a failing case;
+the validation run must not patch the installer.
 
 ## `--with-jev` (experimental/jev)
 
