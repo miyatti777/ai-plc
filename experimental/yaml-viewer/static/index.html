@@ -9,9 +9,14 @@
 <body>
 <header class="top">
   <div class="top-row">
-    <label class="picker">置き場
-      <select id="source"></select>
-    </label>
+    <details class="picker" id="picker">
+      <summary id="picker-summary">案件を選ぶ</summary>
+      <div class="picker-panel">
+        <input id="picker-q" class="filter" type="search" placeholder="案件を探す（名前・ID・Goal の言葉）" autocomplete="off" aria-label="案件を探す">
+        <div id="picker-note" class="picker-note" aria-live="polite"></div>
+        <ol id="layer-list" class="layer-list"></ol>
+      </div>
+    </details>
     <span id="head-name" class="head-name"></span>
     <span id="head-meta" class="head-meta"></span>
   </div>

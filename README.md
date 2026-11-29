@@ -817,7 +817,7 @@ cd <プロジェクト> && python3 tools/YamlViewer/server.py    # http://127.0.
 ```
 
 - **BacklogLive:** `backlog.yaml` からタスクの流れと「いまどこをやっているか」を図にします。保存すると数秒で表示が変わるので、Claude Code デスクトップの右ペインに出したまま作業できます。入れておくと、Stage の実行中に対象 Layer の画面を開くよう頼めます（[`experimental/backlog-live/README.md`](experimental/backlog-live/README.md)）
-- **YamlViewer:** AIPM の箱の一覧（仮説・論点・WBS・節目・ToDo）と、Layer の intent・context・backlog を表と札で読めます。`http://127.0.0.1:8772/?layer=<scope_id>` で Layer を指定して開けます（0.2.0-alpha・v2.5.0〜）。入れておくと、Collection で箱を作った後にその Layer の画面を開きます（[`experimental/yaml-viewer/README.md`](experimental/yaml-viewer/README.md)）
+- **YamlViewer:** AIPM の箱の一覧（仮説・論点・WBS・節目・ToDo）と、Layer の intent・context・backlog を表と札で読めます。`http://127.0.0.1:8772/?layer=<scope_id>` で Layer を指定して開けます（0.2.0-alpha・v2.5.0〜）。画面の左上の「案件を選ぶ」で、名前・ID・Goal の言葉から案件を探せます。古い月の Layer も開けます（0.3.0-alpha・v2.6.0〜）。入れておくと、Collection で箱を作った後にその Layer の画面を開きます（[`experimental/yaml-viewer/README.md`](experimental/yaml-viewer/README.md)）
 
 ---
 
@@ -943,7 +943,7 @@ AI-PLC の作業中に、Jev に「前の段階に戻るべき兆しはないか
 ./install.sh --target /path/to/your/project cc --with-jev
 ```
 
-- 現在のcheckoutでは core も同時に 2.5.0 に上がります。上がったかどうかは、`.ai-plc-version` が `2.5.0`、台帳（`.ai-plc-install-manifest`）の `experimental_jev` の `package_version` が `1.12.0-exp.2` になっていることで確かめられます。1.8.1-exp.1・1.8.0-exp.1 からも同じ手順で上げられます
+- 現在のcheckoutでは core も同時に 2.6.0 に上がります。上がったかどうかは、`.ai-plc-version` が `2.6.0`、台帳（`.ai-plc-install-manifest`）の `experimental_jev` の `package_version` が `1.12.0-exp.2` になっていることで確かめられます。1.8.1-exp.1・1.8.0-exp.1 からも同じ手順で上げられます
 - `--with-jev` を付けずに更新すると、core だけが上がり、実験版は前の版のまま残ります。前の版の実験版スキルは core 1.8.1 の時点のもので、Construction を既定で省く変更と自動完走（/goal）に対応していないので、実験版も一緒に上げてください
 - 1.12.0-exp.2 を入れた後に、前の実験版を配る checkout の installer で `--with-jev` を付けると、`[CONFLICT] component downgrade refused: experimental_jev` などの行を出して止まり、何も書き換えません。前の版に戻したいときは、今の checkout で `uninstall.sh cc` してから、前の版の checkout で入れ直します
 
@@ -951,7 +951,7 @@ AI-PLC の作業中に、Jev に「前の段階に戻るべき兆しはないか
 
 - **会話監視 hook と成功条件カバー判定を凍結しました。** `/02-inception-jev` はカバー判定を呼ばず（`jev_monitor: true` でも）、`/02-inception-jev`・`/03-construction-jev`・`/04-operation-jev` の会話監視の案内は「登録しない（登録済みなら外してよい）」に変えました。スクリプトは残しますが更新しません。Backtrack の異常ヒント（`/04-operation-jev` の 5.5b・6b）とステータス点検は変わりません
 - **`KNOWN_RELEASES.sha256`:** 1.12.0-exp.1 の配布物のハッシュを足しました
-- この実験版リリースでは Python のコードと installer の処理は変えていません。現在のcoreは2.5.0ですが、この実験版はcore 1.12.0時点のままです
+- この実験版リリースでは Python のコードと installer の処理は変えていません。現在のcoreは2.6.0ですが、この実験版はcore 1.12.0時点のままです
 
 それより前の変更（1.12.0-exp.1 など）は CHANGELOG にあります。
 

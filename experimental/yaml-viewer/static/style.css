@@ -16,7 +16,22 @@ html, body { margin: 0; height: 100%; }
 body { background: var(--bg); color: var(--fg); font: 14px/1.5 -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; display: flex; flex-direction: column; min-height: 100vh; }
 .top { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); padding: 8px 16px 6px; }
 .top-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
-.picker { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.picker { position: relative; font-size: 13px; }
+.picker summary { cursor: pointer; border: 1px solid var(--line); background: var(--card); border-radius: 6px; padding: 4px 10px; user-select: none; white-space: nowrap; }
+.picker[open] summary { border-color: var(--accent); color: var(--accent); }
+.picker-panel { position: absolute; top: calc(100% + 4px); left: 0; z-index: 20; width: min(640px, calc(100vw - 32px)); max-height: 72vh; display: flex; flex-direction: column; gap: 6px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .18); }
+.picker-panel input.filter { max-width: none; width: 100%; }
+.picker-note { color: var(--muted); font-size: 12px; }
+.layer-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; overflow-y: auto; min-height: 0; }
+.layer-list button { width: 100%; text-align: left; display: grid; gap: 2px; font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; cursor: pointer; }
+.layer-list button:hover, .layer-list button:focus-visible { border-color: var(--accent); background: var(--accent-bg); outline: none; }
+.layer-list button.active { border-color: var(--accent); }
+.layer-list .l-top { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.layer-list .sid { font: 600 12px var(--mono); color: var(--muted); }
+.layer-list .lname { font-weight: 600; overflow-wrap: anywhere; }
+.layer-list .lgoal { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.layer-list .lrel { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
 select, input.filter { font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; max-width: 46vw; }
 .head-name { font-weight: 600; }
 .head-meta { color: var(--muted); font-size: 12px; }

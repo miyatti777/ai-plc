@@ -13,6 +13,31 @@ AI-PLC の変更履歴です。版は2種類あり、別々に数えます。
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-11-29
+
+実験版パッケージ（`experimental/jev/`）は **1.12.0-exp.2 のまま**です。
+
+### 追加
+
+- **`experimental/yaml-viewer/`（YamlViewer 0.3.0-alpha）: 案件を検索して選べる一覧。** 画面の左上の「案件を選ぶ」を押すと、検索欄つきの一覧が開きます（今までの「置き場」のプルダウンの代わり）
+  - scope_id・案件の名前・Goal・Layer のパスの言葉で絞れます。並びは、`--path` で渡した置き場が先、その後は保存の新しい順です
+  - キーボードで選べます（Enter で開く → 言葉を打つ → ↓↑ → Enter）。選ぶと URL が `?layer=<scope_id>` に変わり、ブラウザの「戻る」で前の案件に戻れます
+- **YamlViewer: 古い月の Layer も開けます。** Flow の全部の月を探します（前の版は新しい3か月分だけ）。箱の無い Layer も一覧に出ます
+- **YamlViewer: BacklogLive と同じ形の URL。** `?layer=<scope_id>&task=<タスクの ID>` でタスクの行を開けます。同じ scope_id の Layer が複数あるときは候補が並び、選ぶと `&at=<Layer のパス>` が付いて1つに決まります
+
+### 変更
+
+- YamlViewer: `/api/find` は、同じ scope_id の Layer が複数あるときに `"ok": false` と候補（`candidates`）を返します（前の版は先に見つけた1つを返していました）。`at` を付けると1つに決まります。`--path` で渡した置き場が同じ scope_id なら、`at` が無いときは今までどおりそちらを返します
+- YamlViewer: 動かした・消した Layer は、起動し直さなくても一覧から外れます
+- 01-collection の Phase 7.5「YamlViewer（任意）」の案内に、同じ scope_id の Layer が複数あるときは開かずに続けることを書き足しました（手順は変わりません）
+
+### 上げ方
+
+- YamlViewer を手でコピーしている人は、`<プロジェクト>/tools/YamlViewer` を消してから `experimental/yaml-viewer` をコピーし直してください。前の版（0.2.0-alpha）のままでも今までどおり動きます（検索つきの一覧と古い月の Layer は使えません）
+- 起動したままの前の版のサーバがあれば、止めてから起動し直してください
+- 今までの URL（`?layer=<scope_id>` と `#i=<番号>&tab=<ファイル>&id=<行の ID>`）はそのまま使えます
+- 「案件を選ぶ」の一覧には、Flow にある全部の Layer の名前と Goal が出ます。画面を共有するときは気をつけてください（`--no-flow --path <Layer>` で起動すると、渡した Layer だけになります）
+
 ## [2.5.0] - 2026-11-27
 
 実験版パッケージ（`experimental/jev/`）は **1.12.0-exp.2 のまま**です。

@@ -6,6 +6,8 @@
 127.0.0.1 だけで listen し、GET 以外は受けない。何も書かない。
 画面から任意のパスは受け取らず、サーバが見つけた（または --path で渡された）一覧の番号だけを受ける。
 Layer を指定して開くとき（/?layer=<scope_id>）も、受けるのは scope_id の文字だけで、置き場はサーバが Flow から探す。
+Flow は全部の月を走査する（全体は FULL_SCAN_TTL ごと、その間は新しい日付フォルダと見つけ済みの sublayers/ だけ）。
+同じ scope_id の Layer が複数あるときは候補を返し、at（見つけ済みの Layer のパスとの照合だけ）で1つに決める。
 YAML が壊れていても最後の正常な状態を返す。
 """
 from __future__ import annotations
@@ -41,7 +43,14 @@ LAYER_FILES = ("intent", "context", "backlog")
 PRUNE_DIRS = frozenset({"documents", "context", "agents", "node_modules", "__pycache__", "sheets", "sublayers_bak"})
 MONTH_DIR = re.compile(r"^\d{6}$")
 DAY_DIR = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-SCAN_TTL = 30.0
+SCAN_TTL = 5.0        # 新しい日付フォルダと sublayers/ を見直す間隔（秒）
+FULL_SCAN_TTL = 30.0  # Flow の全部の月を走査し直す間隔（秒）
+RESCAN_ON_MISS = 5.0  # 見つからない scope_id で全体を走査し直す最短の間隔（秒）
+RECENT_MONTHS = 2     # 間の走査で見る月の数と、
+RECENT_DAYS = 2       # その月ごとの新しい日付フォルダの数
+MAX_AT = 512          # /api/find の at の長さの上限
+MAX_Q = 200           # /api/list の q の長さの上限
+GOAL_CHARS = 200      # 一覧に載せる Goal の長さ
 RELOAD_TTL = 1.5
 MAX_BYTES = 8 * 1024 * 1024
 SCOPE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$")  # /api/find が受ける scope_id の形（パスの文字は通さない）
@@ -158,28 +167,36 @@ def _is_date_tree(flow_root: Path, folder: Path) -> bool:
     return len(rel) >= 2 and bool(MONTH_DIR.match(rel[0])) and bool(DAY_DIR.match(rel[1]))
 
 
-def scan_flow(flow_root: Path, months: int = 3) -> list[Path]:
-    """Flow の新しい月から months か月分の Layer（intent.yaml のあるフォルダ）を集める。"""
-    if not flow_root.is_dir():
-        return []
-    month_dirs = sorted((d for d in flow_root.iterdir() if d.is_dir() and MONTH_DIR.match(d.name)), reverse=True)[:months]
+def scan_tops(tops: list[Path]) -> list[Path]:
+    """tops の下の Layer（intent.yaml のあるフォルダ）を集める。隠しフォルダ・PRUNE_DIRS・symlink には降りない。"""
     found: list[Path] = []
-    for m in month_dirs:
-        for dirpath, dirnames, filenames in os.walk(m, followlinks=False):
+    for top in tops:
+        for dirpath, dirnames, filenames in os.walk(top, followlinks=False):
             dirnames[:] = [d for d in dirnames if not d.startswith(".") and d.lower() not in PRUNE_DIRS]
             if "intent.yaml" in filenames:
                 found.append(Path(dirpath))
     return found
 
 
-def _scope_id_of(layer: Path) -> Optional[str]:
-    """Layer の intent.yaml の scope_id（読めなければ None）。"""
+def _dirs_desc(folder: Path, pattern: re.Pattern) -> list[Path]:
     try:
-        data = _read_yaml(layer / "intent.yaml", layer)
-    except Exception:
-        return None
-    sid = data.get("scope_id") if isinstance(data, dict) else None
-    return str(sid) if sid is not None else None
+        return sorted((d for d in folder.iterdir() if d.is_dir() and not d.is_symlink() and pattern.match(d.name)), reverse=True)
+    except OSError:
+        return []
+
+
+def scan_flow(flow_root: Path, months: Optional[int] = None) -> list[Path]:
+    """Flow の Layer を集める。months を渡すと新しい月からその数だけ、渡さなければ全部の月。"""
+    month_dirs = _dirs_desc(flow_root, MONTH_DIR)
+    return scan_tops(month_dirs if months is None else month_dirs[:months])
+
+
+def recent_day_dirs(flow_root: Path) -> list[Path]:
+    """新しい月 RECENT_MONTHS 個の、それぞれ新しい日付フォルダ RECENT_DAYS 個（新しい Layer ができる所）。"""
+    days: list[Path] = []
+    for month in _dirs_desc(flow_root, MONTH_DIR)[:RECENT_MONTHS]:
+        days.extend(_dirs_desc(month, DAY_DIR)[:RECENT_DAYS])
+    return days
 
 
 # --- 読み込み ---------------------------------------------------------------
@@ -280,14 +297,24 @@ class Source:
         except ValueError:
             return str(p)
 
+    def saved_ns(self) -> int:
+        """この置き場のファイル（箱のシート・intent・context・backlog）のうち、最後に保存された時刻。無ければ 0。"""
+        return max((_stat_ns(yf.path) or 0 for yf in self._files.values()), default=0)
+
     def head(self) -> dict:
         intent = self._files.get("intent")
-        scope_id = display = None
+        scope_id = display = goal = status = None
         if intent is not None:
             d = intent.read()["data"]
             if isinstance(d, dict):
                 scope_id = d.get("scope_id")
                 display = d.get("display_name") or d.get("scope_name")
+                g = d.get("goal")
+                g = g.get("description") if isinstance(g, dict) else g
+                if isinstance(g, str) and g.strip():
+                    goal = " ".join(g.split())
+                    goal = goal if len(goal) <= GOAL_CHARS else goal[:GOAL_CHARS] + "…"
+                status = d.get("status") if isinstance(d.get("status"), str) else None
         form = None
         if self.registers is not None:
             form = "sheets" if self.registers.name == "Sheets" else "registers"
@@ -295,7 +322,8 @@ class Source:
             form = "plain"
         return {
             "index": self.index, "origin": self.origin,
-            "scope_id": scope_id, "display_name": display,
+            "scope_id": scope_id, "display_name": display, "goal": goal, "status": status,
+            "saved_at": _iso(self.saved_ns() or None),
             "layer": self._rel(self.layer), "registers": self._rel(self.registers), "form": form,
             "plain": self._rel(self.plain), "opened": self.opened,
             "has_registers": self.registers is not None, "has_layer": self.layer is not None,
@@ -325,7 +353,7 @@ class Source:
 
 
 class Catalog:
-    """--path で渡された置き場と、Flow から見つけた箱のある Layer の一覧。"""
+    """--path で渡された置き場と、Flow から見つけた Layer（箱のあるものも無いものも）の一覧。"""
 
     def __init__(self, paths: list[Path], flow_root: Optional[Path], repo_root: Path):
         self.repo_root = repo_root
@@ -334,95 +362,168 @@ class Catalog:
         self._fixed = [p.resolve() for p in paths]
         self._sources: dict[int, Source] = {}
         self._order: list[int] = []
-        self._scanned = 0.0
+        self._scanned = float("-inf")   # 最後に走査した時刻（間の走査を含む）
+        self._full_at = float("-inf")   # 最後に Flow の全部の月を走査した時刻
         self._next = 0
         self._by_path: dict[str, int] = {}
+        self._was: dict[str, int] = {}  # 一覧から外した Layer のパス → 前の番号（同じ場所に戻ったら同じ番号で載せ直す）
         self._refresh(force=True)
 
     def _add(self, path: Path, origin: str) -> None:
         key = str(path)
         if key in self._by_path:
             return
-        src = Source(self._next, path, self.repo_root, origin)
+        idx = self._was.get(key, self._next)  # 保存の途中などで一時的に外れた Layer は、前と同じ番号に戻す
+        src = Source(idx, path, self.repo_root, origin)
         if src.registers is None and src.layer is None and src.plain is None:
             return
         same = str(src.registers or src.layer or src.plain)  # Sheets を渡したときと Flow の走査で Layer を拾ったときを1つにする
         if same in self._by_path:
             self._by_path[key] = self._by_path[same]
             return
-        self._by_path[same] = self._next
-        self._by_path[key] = self._next
-        self._sources[self._next] = src
-        self._order.append(self._next)
-        self._next += 1
+        self._was.pop(key, None)
+        self._by_path[same] = idx
+        self._by_path[key] = idx
+        self._sources[idx] = src
+        self._order.append(idx)
+        if idx == self._next:
+            self._next += 1
 
-    def _refresh(self, force: bool = False) -> None:
-        now = time.monotonic()
-        if not force and now - self._scanned < SCAN_TTL:
-            return
-        with self._lock:
-            self._scanned = now
-            for p in self._fixed:
-                self._add(p, "path")
-            if self.flow_root is not None:
-                for layer in scan_flow(self.flow_root):
-                    if registers_dir_of(layer) is not None:
-                        self._add(layer, "flow")
-
-    def _match(self, scope_id: str) -> Optional[int]:
-        for i in list(self._order):  # --path で渡したものが先
-            sid = self._sources[i].head()["scope_id"]
-            if sid is not None and str(sid) == scope_id:
-                return i
-        return None
-
-    def find(self, scope_id: str) -> dict:
-        """scope_id から置き場の番号を引く（/?layer=<scope_id>）。
-
-        一覧に無ければ Flow を走査し直す（起動した後にできた箱を、SCAN_TTL を待たずに拾う）。
-        箱の無い Layer も、scope_id が合えば置き場に足す。先に Layer だけで開いていて後から箱ができたときは、箱つきで読み直す。
-        """
-        idx = self._match(scope_id)
-        if idx is None and self.flow_root is not None:
-            with self._lock:
-                self._scanned = time.monotonic()
-                hit: Optional[Path] = None
-                for layer in scan_flow(self.flow_root):
-                    if registers_dir_of(layer) is not None:
-                        self._add(layer, "flow")
-                    elif hit is None and _scope_id_of(layer) == scope_id:
-                        hit = layer
-                if hit is not None:
-                    self._add(hit, "flow")
-            idx = self._match(scope_id)
-        if idx is None:
-            where = "Flow の新しい3か月分に無い。古い Layer は --path で渡す" if self.flow_root is not None else "--path で渡した置き場に無い"
-            return {"ok": False, "error": f"Layer {scope_id} が見つかりません（{where}）"}
-        with self._lock:
-            src = self._sources[idx]
+    def _upgrade(self, only: Optional[int] = None) -> None:
+        """Layer だけで載せた置き場に後から箱ができていたら、箱つきで読み直す（番号は変えない）。lock の中で呼ぶ。"""
+        for idx, src in list(self._sources.items()):
+            if only is not None and idx != only:
+                continue
             if src.plain is None and src.registers is None and src.layer is not None and registers_dir_of(src.layer) is not None:
                 fresh = Source(idx, src.layer, self.repo_root, src.origin)
                 if fresh.registers is not None:
                     fresh.opened = src.opened
                     self._sources[idx] = fresh
                     self._by_path[str(fresh.registers)] = idx
-        return {"ok": True, "index": idx, "scope_id": scope_id}
 
-    def list(self) -> dict:
+    def _scan(self, full: bool) -> None:
+        """lock の中で呼ぶ。full なら Flow の全部の月、そうでなければ新しい日付フォルダと見つけ済みの sublayers/ だけ。"""
+        now = time.monotonic()
+        self._scanned = now
+        for p in self._fixed:
+            self._add(p, "path")
+        if self.flow_root is not None:
+            if full:
+                self._full_at = now
+                layers = scan_flow(self.flow_root)
+            else:
+                subs = [s.layer / "sublayers" for s in self._sources.values() if s.origin == "flow" and s.layer is not None]
+                layers = scan_tops(recent_day_dirs(self.flow_root) + [d for d in subs if d.is_dir()])
+            for layer in layers:
+                self._add(layer, "flow")
+            self._drop_gone()
+        self._upgrade()
+
+    def _drop_gone(self) -> None:
+        """Flow から見つけた Layer のうち、動かした・消したもの（intent.yaml が無い）を一覧から外す。lock の中で呼ぶ。
+
+        残すと、名前を替えた Layer が同じ scope_id の候補として出続ける。外した番号を別の Layer には使わない
+        （外した番号を開くと「見つかりません」。同じ場所に戻った Layer だけ、前の番号で載せ直す）。
+        """
+        gone = [i for i, s in self._sources.items()
+                if s.origin == "flow" and s.layer is not None and not (s.layer / "intent.yaml").is_file()]
+        if not gone:
+            return
+        for i in gone:
+            self._was[str(self._sources[i].layer)] = i
+            del self._sources[i]
+        self._order = [i for i in self._order if i not in gone]  # 置き換える（lock の外で読んでいる側の反復を壊さない）
+        self._by_path = {k: v for k, v in self._by_path.items() if v not in gone}
+
+    def _refresh(self, force: bool = False) -> None:
+        with self._lock:
+            now = time.monotonic()
+            if force or now - self._full_at >= FULL_SCAN_TTL:
+                self._scan(True)
+            elif now - self._scanned >= SCAN_TTL:
+                self._scan(False)
+
+    def _matches(self, scope_id: str) -> list[int]:
+        """scope_id が合う置き場の番号（--path で渡したものが先）。"""
+        out = []
+        for i in list(self._order):
+            src = self._sources.get(i)  # lock の外で読むので、走査が外した直後の番号は飛ばす
+            if src is None:
+                continue
+            sid = src.head()["scope_id"]
+            if sid is not None and str(sid) == scope_id:
+                out.append(i)
+        return out
+
+    def find(self, scope_id: str, at: Optional[str] = None) -> dict:
+        """scope_id から置き場の番号を引く（/?layer=<scope_id>）。
+
+        一覧に無ければ走査し直す（起動した後にできた Layer を、次の走査を待たずに拾う。全体の走査は RESCAN_ON_MISS より詰めない）。
+        --path で渡した置き場が合えば、それを返す（渡した順が先）。Flow に同じ scope_id の Layer が複数あれば候補を返し、
+        at（候補の at の値）が付いていればその1つに決める。at は見つけ済みの Layer のパスと照らすだけで、パスとしては開かない。
+        """
         self._refresh()
-        items = [self._sources[i].head() for i in self._order]
-        # --path は渡した順、Flow のものは新しい日付が先に来るように（layer パスの降順）
-        fixed = sorted((h for h in items if h["origin"] == "path"), key=lambda h: h["index"])
-        flow = sorted((h for h in items if h["origin"] != "path"), key=lambda h: str(h["layer"] or ""), reverse=True)
-        return {"ok": True, "items": fixed + flow, "flow_root": str(self.flow_root) if self.flow_root else None}
+        found = self._matches(scope_id)
+        if not found and self.flow_root is not None:
+            with self._lock:
+                self._scan(time.monotonic() - self._full_at >= RESCAN_ON_MISS)
+            found = self._matches(scope_id)
+        if not found:
+            where = "Flow の下に無い" if self.flow_root is not None else "--path で渡した置き場に無い"
+            return {"ok": False, "error": f"Layer {scope_id} が見つかりません（{where}）"}
+        heads = {i: s.head() for i in found if (s := self._sources.get(i)) is not None}
+        found = [i for i in found if i in heads]
+        if not found:
+            return {"ok": False, "error": f"Layer {scope_id} が見つかりません（一覧から外れました）"}
+        fixed = [i for i in found if heads[i]["origin"] == "path"]
+        exact = [i for i in found if at is not None and heads[i]["layer"] == at]
+        if exact:
+            idx = exact[0]
+        elif at is None and fixed:
+            idx = fixed[0]
+        elif at is None and len(found) == 1:
+            idx = found[0]
+        else:
+            cands = [{"scope_id": scope_id, "index": i, "at": heads[i]["layer"], "name": heads[i]["name"],
+                      "saved_at": heads[i]["saved_at"], "has_registers": heads[i]["has_registers"]} for i in found]
+            why = f"Layer {scope_id} が {len(found)} 件あります。表示するものを選んでください" if at is None \
+                else f"Layer {scope_id} の中に、指定の場所（at）のものがありません。表示するものを選んでください"
+            return {"ok": False, "error": why, "candidates": cands}
+        with self._lock:
+            self._upgrade(idx)  # 開く Layer は、次の走査を待たずに箱の有無を見直す
+        return {"ok": True, "index": idx, "scope_id": scope_id, "layer": heads[idx]["layer"]}
+
+    def list(self, q: Optional[str] = None) -> dict:
+        """置き場の一覧。--path は渡した順で先、Flow のものは保存の新しい順。q があれば scope_id・表示名・Goal・パスで絞る（空白区切りは全部を含むもの）。"""
+        self._refresh()
+        rows = []
+        for i in list(self._order):
+            src = self._sources.get(i)  # lock の外で読むので、走査が外した直後の番号は飛ばす
+            if src is not None:
+                h = src.head()
+                rows.append((h["saved_at"] or "", h))  # 保存時刻（秒まで）の文字で並べる
+        total = len(rows)
+        words = (q or "").casefold().split()
+        if words:
+            def hit(h: dict) -> bool:
+                hay = " ".join(str(h.get(k) or "") for k in ("scope_id", "display_name", "name", "goal", "layer", "plain")).casefold()
+                return all(w in hay for w in words)
+            rows = [r for r in rows if hit(r[1])]
+        fixed = sorted((h for _, h in rows if h["origin"] == "path"), key=lambda h: h["index"])
+        flow = [h for _, h in sorted((r for r in rows if r[1]["origin"] != "path"),
+                                     key=lambda r: (r[0], str(r[1]["layer"] or "")), reverse=True)]
+        return {"ok": True, "items": fixed + flow, "total": total, "matched": len(rows), "q": q or None,
+                "flow_root": str(self.flow_root) if self.flow_root else None}
 
     def state(self, index: Optional[int]) -> dict:
         self._refresh()
         if index is None:
-            index = self._order[0] if self._order else None
-        if index is None or index not in self._sources:
+            order = self._order  # 一度だけ読む（走査が置き換える）
+            index = order[0] if order else None
+        src = self._sources.get(index) if index is not None else None
+        if src is None:
             return {"ok": False, "error": "見つかりません。一覧から選んでください", "items": self.list()["items"]}
-        out = self._sources[index].state()
+        out = src.state()
         out["ok"] = True
         return out
 
@@ -473,7 +574,14 @@ def make_handler(catalog: Catalog):
             parts = urlsplit(self.path)
             path = parts.path
             if path == "/api/list":
-                return self._json(200, catalog.list())
+                try:
+                    qs = parse_qs(parts.query, keep_blank_values=False, max_num_fields=4)
+                except ValueError:
+                    return self._json(400, {"ok": False, "error": "クエリが多すぎます"})
+                q = (qs.get("q") or [None])[0]
+                if q is not None and len(q) > MAX_Q:
+                    return self._json(400, {"ok": False, "error": "検索の言葉が長すぎます"})
+                return self._json(200, catalog.list(q))
             if path == "/api/find":
                 try:
                     qs = parse_qs(parts.query, keep_blank_values=False, max_num_fields=4)
@@ -482,7 +590,10 @@ def make_handler(catalog: Catalog):
                 layer = (qs.get("layer") or [""])[0]
                 if not SCOPE_ID.match(layer):
                     return self._json(400, {"ok": False, "error": "Layer の ID が読めません"})
-                return self._json(200, catalog.find(layer))
+                at = (qs.get("at") or [None])[0]
+                if at is not None and len(at) > MAX_AT:
+                    return self._json(400, {"ok": False, "error": "at が長すぎます"})
+                return self._json(200, catalog.find(layer, at))
             if path == "/api/state":
                 try:
                     qs = parse_qs(parts.query, keep_blank_values=False, max_num_fields=4)

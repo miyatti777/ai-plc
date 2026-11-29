@@ -1,4 +1,4 @@
-/* YamlViewer — 表＋札で registers を読む（閲覧専用）。サーバの /api/list・/api/state・/api/find（Layer の指定）だけを使う。 */
+/* YamlViewer — 表＋札で registers を読む（閲覧専用）。サーバの /api/list（?q= で検索）・/api/state・/api/find（Layer の指定）だけを使う。 */
 (function () {
   "use strict";
   const $ = (s) => document.querySelector(s);
@@ -104,7 +104,10 @@
     return [];
   }
 
-  const state = { items: [], index: null, data: null, tab: "hypotheses", filter: "", sort: null, sel: null, sig: "", layer: null, notice: "" };
+  const state = { items: [], index: null, data: null, tab: "hypotheses", filter: "", sort: null, sel: null, sig: "", layer: null, at: null, notice: "", hold: false };  // hold: URL で指定された Layer を開けていない（URL を書き換えない）
+  const SCOPE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;  // サーバの /api/find が受ける形と同じ
+  const PICK_MAX = 200;   // 「案件を選ぶ」に一度に並べる数（超えたら言葉で絞る）
+  const pick = { rows: [], total: 0, matched: 0, seq: 0, timer: null, cands: false, want: null };  // want: 候補を選んだ後に開くタブと行（?task= など）
   const known = {}; // id -> file（リンクにするのは今ある ID だけ）
 
   function valuesText(v) {
@@ -167,14 +170,64 @@
   }
 
   // --- 描画 ---------------------------------------------------------------
-  function renderSources() {
-    const sel = $("#source"); sel.replaceChildren();
-    for (const it of state.items) {
-      const tag = it.origin === "path" ? "指定: " : "";
-      const form = it.form === "sheets" ? "Sheets" : it.form === "registers" ? "旧 registers" : it.form === "plain" ? "一般の YAML" : "Layer だけ";
-      sel.append(el("option", { value: String(it.index), text: `${tag}${it.name}${it.scope_id ? "（" + it.scope_id + "）" : ""} · ${form}` }));
-    }
-    if (state.index != null) sel.value = String(state.index);
+  // --- 案件を選ぶ（検索つきの一覧。保存の新しい順。BacklogLive の「Layer を選ぶ」と同じ考え方） ---------
+  const FORM_WORD = { sheets: "", registers: "旧 registers", plain: "一般の YAML" };
+  const STATUS_WORD = { completed: ["完了", "ok"], cancelled: ["中止", "neutral"], paused: ["保留", "warn"], deferred: ["保留", "warn"], planned: ["予定", "neutral"] };
+  function sameScope(it) { return it.scope_id != null && state.items.filter((x) => String(x.scope_id) === String(it.scope_id)).length > 1; }
+  function shortTime(s) { const m = /^\d{4}-(\d{2})-(\d{2}) (\d{2}:\d{2})/.exec(s || ""); return m ? `${Number(m[1])}/${Number(m[2])} ${m[3]}` : ""; }
+  function pickButton(it, cand) {
+    const b = el("button", { type: "button", class: it.index === state.index ? "active" : "" });
+    const top = el("span", { class: "l-top" });
+    if (it.scope_id != null) top.append(el("span", { class: "sid", text: String(it.scope_id) }));
+    top.append(el("span", { class: "lname", text: it.name || "" }));
+    if (it.origin === "path") top.append(el("span", { class: "badge neutral", text: "指定" }));
+    if (it.has_registers === false && it.form !== "plain") top.append(el("span", { class: "badge dim", text: "箱なし" }));
+    if (FORM_WORD[it.form]) top.append(el("span", { class: "badge dim", text: FORM_WORD[it.form] }));
+    const sw = STATUS_WORD[it.status];
+    if (sw) top.append(el("span", { class: "badge " + sw[1], text: sw[0] }));
+    b.append(top);
+    if (it.goal) b.append(el("span", { class: "lgoal", text: it.goal }));
+    const where = it.layer || it.at || it.registers || it.plain || "";
+    b.append(el("span", { class: "lrel", text: where + (shortTime(it.saved_at) ? `  ・保存 ${shortTime(it.saved_at)}` : "") }));
+    b.addEventListener("click", () => openItem(it, cand ? it.at : (sameScope(it) ? it.layer : null)));
+    return el("li", null, b);
+  }
+  function renderPicker(note) {
+    const shown = pick.rows.slice(0, PICK_MAX);
+    $("#layer-list").replaceChildren(...shown.map((it) => pickButton(it, pick.cands)));
+    $("#picker-note").textContent = note != null ? note
+      : (pick.matched > shown.length ? `${pick.matched} 件のうち、保存の新しい ${shown.length} 件（全 ${pick.total} 件）。言葉を足すと絞れます`
+        : pick.matched === pick.total ? `保存の新しい順に ${pick.total} 件` : `${pick.matched} 件（全 ${pick.total} 件）`);
+  }
+  async function loadPicker() {
+    const q = $("#picker-q").value.trim();
+    const seq = ++pick.seq;
+    try {
+      const j = await getJSON("/api/list" + (q ? "?q=" + encodeURIComponent(q) : ""));
+      if (seq !== pick.seq) return;  // 後から打った言葉の結果を、先の結果で上書きしない
+      if (!j.ok) { $("#picker-note").textContent = j.error || "一覧を読めませんでした"; return; }
+      pick.rows = j.items || []; pick.total = j.total || 0; pick.matched = j.matched != null ? j.matched : pick.rows.length; pick.cands = false;
+      if (!q) state.items = pick.rows;
+      renderPicker();
+    } catch (e) { if (seq === pick.seq) $("#picker-note").textContent = "一覧を読めませんでした（サーバに届きません）"; }
+  }
+  function showCandidates(cands, note) {
+    clearTimeout(pick.timer);  // 打ちかけの検索が、後から候補を上書きしないように
+    pick.seq++; pick.cands = true; pick.rows = cands; pick.total = pick.matched = cands.length;
+    $("#picker-q").value = "";
+    renderPicker(note);
+    $("#picker").dataset.keep = "1";  // 候補を出した直後は、開いたときの一覧の読み込みで上書きしない
+    $("#picker").open = true;
+  }
+  function closePicker(focus) { $("#picker").open = false; if (focus) $("#picker-summary").focus(); }
+  // 一覧・候補から1つ選ぶ。URL は ?layer=<scope_id>（同じ scope_id が複数あるときは &at=）にして履歴に積む
+  function openItem(it, at) {
+    state.index = it.index; state.layer = it.scope_id != null ? String(it.scope_id) : null; state.at = state.layer ? (at || null) : null;
+    state.sel = null; state.sort = null; state.sig = ""; state.notice = ""; state.hold = false;
+    if (pick.cands && pick.want) { state.tab = pick.want.tab; state.sel = pick.want.sel; }  // URL で指定されていた行を、選んだ Layer で開く
+    pick.want = null;
+    if (!state.items.some((x) => x.index === it.index)) state.items = state.items.concat([it]);
+    closePicker(true); pushHash(true); poll();
   }
   function renderHead() {
     const d = state.data; if (!d) return;
@@ -448,35 +501,55 @@
     for (const f of FILES) { if (f.key === "context" || f.key === "intent") continue; for (const r of rowsOf(f.key, files[f.key])) if (r.id != null) known[String(r.id)] = f.key; }
   }
 
-  // --- URL（?layer=<scope_id> で Layer を指定。#i=0&tab=wbs&id=W2.1 で画面の位置） ----
-  function pushHash() {
+  // --- URL（?layer=<scope_id> で Layer を指定。同じ scope_id が複数なら &at=<Layer のパス>。&task=<ID> でタスクの行。
+  //          BacklogLive と同じ形。#i=0&tab=wbs&id=W2.1 は画面の位置で、今までどおり使える） ----
+  function pushHash(push) {
+    // URL で指定された Layer を開けていない間（候補を出している・見つからない）は、URL を書き換えない。
+    // 書き換えると、再読込や「戻る」で元の指定（?layer=…&task=…）に戻れなくなる
+    if (state.hold && !push) return;
     const p = new URLSearchParams();
     if (state.index != null) p.set("i", String(state.index));
     p.set("tab", state.tab);
     if (state.sel) p.set("id", state.sel);
-    // ?layer= は、指定された Layer を見ている間だけ URL に残す（置き場を選び直したら外す）
+    // ?layer= は、その Layer を見ている間だけ URL に残す
     const cur = state.items.find((x) => x.index === state.index);
-    const keep = state.layer && cur && String(cur.scope_id) === state.layer;
-    history.replaceState(null, "", location.pathname + (keep ? "?layer=" + encodeURIComponent(state.layer) : "") + "#" + p.toString());
+    const q = new URLSearchParams();
+    if (state.layer && SCOPE_ID.test(state.layer) && (!cur || String(cur.scope_id) === state.layer)) {  // サーバが受ける形の scope_id だけ URL に書く
+      q.set("layer", state.layer);
+      if (state.at) q.set("at", state.at);
+      if (state.tab === "backlog" && state.sel) q.set("task", state.sel);
+    }
+    const qs = q.toString();
+    history[push ? "pushState" : "replaceState"](null, "", location.pathname + (qs ? "?" + qs : "") + "#" + p.toString());
   }
   function readSearch() {
-    const l = new URLSearchParams(location.search).get("layer");
-    if (l) state.layer = l;
+    const q = new URLSearchParams(location.search);
+    state.layer = q.get("layer") || null;
+    state.at = state.layer ? (q.get("at") || null) : null;
+    const task = q.get("task");
+    if (state.layer && task) { state.tab = "backlog"; state.sel = task; }  // BacklogLive と同じ形（?layer=…&task=T003）
   }
   // ?layer= の scope_id から置き場の番号を引く（#i= より優先。番号はサーバの起動ごとに変わりうるため）
   async function resolveLayer() {
     if (!state.layer) return;
     try {
-      const j = await getJSON("/api/find?layer=" + encodeURIComponent(state.layer));
-      if (j.ok) { state.index = j.index; state.notice = ""; }
-      else { state.notice = j.error || `Layer ${state.layer} が見つかりません`; state.layer = null; }
-    } catch (e) { state.notice = "Layer の指定を確かめられません（サーバに届きません）"; state.layer = null; }
+      const j = await getJSON("/api/find?layer=" + encodeURIComponent(state.layer) + (state.at ? "&at=" + encodeURIComponent(state.at) : ""));
+      if (j.ok) { state.index = j.index; state.notice = ""; return; }
+      state.notice = j.error || `Layer ${state.layer} が見つかりません`;
+      // 指定の Layer を開けなかったので、URL で指定されていた行は別の Layer には当てない（候補を選んだら、その Layer で開く）
+      pick.want = state.sel ? { tab: state.tab, sel: state.sel } : null;
+      if (pick.want) state.tab = "hypotheses";  // ?task= で選んだタブも、裏で開く別の Layer には当てない（ensureTab がファイルのあるタブへ移す）
+      state.sel = null; state.hold = true;
+      if (Array.isArray(j.candidates) && j.candidates.length) showCandidates(j.candidates, state.notice); else pick.want = null;
+      state.layer = null; state.at = null;
+    } catch (e) { state.notice = "Layer の指定を確かめられません（サーバに届きません）"; state.layer = null; state.at = null; state.sel = null; pick.want = null; state.hold = true; }
   }
   function readHash() {
     const p = new URLSearchParams(location.hash.slice(1));
     if (p.get("i") && /^\d+$/.test(p.get("i"))) state.index = Number(p.get("i"));
     if (p.get("tab") && FILES.some((f) => f.key === p.get("tab"))) state.tab = p.get("tab");
     if (p.get("id")) state.sel = p.get("id");
+    else if (p.get("tab")) state.sel = null;  // # でタブだけを指定したら、?task= の行は当てない
   }
 
   // --- 取得 -----------------------------------------------------------------
@@ -484,36 +557,82 @@
   async function loadList() {
     const j = await getJSON("/api/list");
     state.items = j.items || [];
-    if (state.index == null || !state.items.some((x) => x.index === state.index)) state.index = state.items.length ? state.items[0].index : null;
-    renderSources();
+    if (state.index == null || !state.items.some((x) => x.index === state.index)) {
+      // 指定が無いときに最初に出すもの: --path で渡した置き場 → 箱のある Layer で最後に保存したもの → 一覧の先頭
+      const first = state.items.find((x) => x.origin === "path") || state.items.find((x) => x.has_registers) || state.items[0];
+      state.index = first ? first.index : null;
+    }
+    // ?layer= の無い URL で開いたときも、見ている Layer を URL に残す（番号はサーバの起動ごとに変わるため）
+    const cur = state.items.find((x) => x.index === state.index);
+    if (!state.layer && !state.notice && cur && cur.scope_id != null) { state.layer = String(cur.scope_id); state.at = sameScope(cur) ? cur.layer : null; }
+    $("#picker-summary").textContent = `案件を選ぶ（${state.items.length} 件）`;
   }
+  let pollSeq = 0, ready = false;
   async function poll() {
     const st = $("#status");
+    const seq = ++pollSeq;  // 後から始めた poll を正とする（遅れて返った前の置き場の返事で、画面を上書きしない）
     try {
-      if (state.index == null) { await loadList(); }
-      if (state.index == null) { st.textContent = "箱が見つかりません（--path で渡すか Flow に箱のある Layer を置く）"; st.classList.add("err"); return; }
-      const j = await getJSON("/api/state?i=" + state.index);
+      if (state.index == null) { await loadList(); if (seq !== pollSeq) return; }
+      if (state.index == null) { st.textContent = "Layer が見つかりません（--path で渡すか Flow に Layer を置く）"; st.classList.add("err"); return; }
+      let j = await getJSON("/api/state?i=" + state.index);
+      if (seq !== pollSeq) return;
+      // 番号が外れた・別の Layer を指すようになった（サーバを起動し直した後など）ときは、scope_id から引き直す
+      if (state.layer && (!j.ok || String(j.scope_id) !== state.layer)) {
+        const was = state.index;
+        await resolveLayer();
+        if (seq !== pollSeq) return;
+        if (state.layer && state.index !== was) { j = await getJSON("/api/state?i=" + state.index); if (seq !== pollSeq) return; }
+      }
       if (!j.ok) { st.textContent = j.error || "読めません"; st.classList.add("err"); return; }
       const sig = JSON.stringify(Object.fromEntries(Object.entries(j.files).map(([k, v]) => [k, [v.mtime, v.error]])));
       const changed = sig !== state.sig;
       state.data = j; state.sig = sig;
-      if (changed) { rebuildKnown(); render(); }
+      if (changed) { rebuildKnown(); render(); pushHash(); }
       const errs = Object.values(j.files).filter((v) => v.error && (v.exists || (v.rows && v.rows.length) || v.data != null)).length;  // 一度も無かったファイル（AIPM ライトの箱の仮説など）はタブの「なし」で示し、ここでは数えない。消えたファイル（最後の正常な状態が残る）は数える
       st.classList.toggle("err", errs > 0);
       st.textContent = errs ? `${errs} ファイルが読めません（最後の正常な状態を表示）` : `更新 ${j.generated_at}`;
       if (state.notice) { st.textContent = state.notice + " ／ " + st.textContent; st.classList.add("err"); }
     } catch (e) {
-      st.textContent = "サーバに届きません"; st.classList.add("err");
+      if (seq === pollSeq) { st.textContent = "サーバに届きません"; st.classList.add("err"); }
     }
   }
 
   // --- 起動 -----------------------------------------------------------------
-  readHash();
   readSearch();
-  $("#source").addEventListener("change", (ev) => { state.index = Number(ev.target.value); state.sel = null; state.sig = ""; state.notice = ""; state.layer = null; pushHash(); poll(); });
+  readHash();  // # 以降にタブ・行があれば、?task= より優先する（画面が書く URL では両方が同じ行を指す）
   $("#filter").addEventListener("input", (ev) => { state.filter = ev.target.value; if (state.tab !== "plain") renderTable(); });
-  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && state.sel) { state.sel = null; pushHash(); render(); } });
-  window.addEventListener("hashchange", () => { const before = state.index; readHash(); if (state.index !== before) { state.sig = ""; renderSources(); } poll().then(render); });
-  resolveLayer().then(loadList).then(poll).catch(() => poll());
-  setInterval(() => { poll(); if (Math.random() < 0.1) loadList().catch(() => {}); }, POLL_MS);
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Escape") return;
+    if ($("#picker").open) { closePicker(true); return; }
+    if (state.sel) { state.sel = null; pushHash(); render(); }
+  });
+  // 案件を選ぶ: 開いたら一覧を読んで検索欄へ。↓↑ で行を移り、Enter で開く。Esc と外側のクリックで閉じる
+  $("#picker").addEventListener("toggle", () => {
+    const pk = $("#picker");
+    if (!pk.open) { delete pk.dataset.keep; if (pick.cands) { pick.cands = false; pick.want = null; pick.rows = []; $("#layer-list").replaceChildren(); } return; }
+    if (!pk.dataset.keep) loadPicker();
+    $("#picker-q").focus();
+  });
+  $("#picker-q").addEventListener("input", () => { clearTimeout(pick.timer); pick.timer = setTimeout(loadPicker, 150); });
+  $("#picker").addEventListener("keydown", (ev) => {
+    if (!$("#picker").open) return;
+    const btns = Array.from($("#layer-list").querySelectorAll("button"));
+    const at = btns.indexOf(document.activeElement);
+    if (ev.key === "ArrowDown" && btns.length) { ev.preventDefault(); btns[Math.min(at + 1, btns.length - 1)].focus(); }
+    else if (ev.key === "ArrowUp" && at >= 0) { ev.preventDefault(); if (at === 0) $("#picker-q").focus(); else btns[at - 1].focus(); }
+    else if (ev.key === "Enter" && document.activeElement === $("#picker-q")) {
+      ev.preventDefault();
+      const first = () => { const b = $("#layer-list").querySelector("button"); if (b) b.click(); };
+      // 候補を出している間は、出ている候補の先頭を開く（一覧を読み直さない）。検索のときは、打った言葉の結果を待ってから先頭を開く
+      if (pick.cands && !$("#picker-q").value.trim()) first(); else { clearTimeout(pick.timer); loadPicker().then(first); }
+    }
+  });
+  document.addEventListener("click", (ev) => { if ($("#picker").open && !$("#picker").contains(ev.target)) closePicker(false); });
+  // 戻る・進む・URL の # 以降の書き換え: URL から読み直す（# だけの書き換えでも popstate が来る）。
+  // ?layer= があればそれを優先するので、#i= で別の置き場へ移るときは ?layer= を外した URL にする
+  window.addEventListener("popstate", () => { state.sel = null; state.hold = false; readSearch(); readHash(); state.sig = ""; state.notice = ""; resolveLayer().then(loadList).catch(() => {}).then(poll).then(render); });
+  $("#status").textContent = "読み込み中…";
+  // 起動のときは、Layer の指定を引き終えるまで定期の poll を始めない（引く前に一覧の先頭を開いてしまわないように）
+  resolveLayer().then(loadList).catch(() => {}).then(() => { ready = true; return poll(); });
+  setInterval(() => { if (!ready) return; poll(); if (Math.random() < 0.1) loadList().catch(() => {}); }, POLL_MS);
 })();
