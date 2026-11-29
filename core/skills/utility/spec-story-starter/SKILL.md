@@ -5,7 +5,7 @@ description: 議論・議事録・選定された施策を起点に、対象リ�
 
 # spec-story-starter — Feature Story & Spec Starter（汎用・Subagent収束型）
 
-議論／議事録／選定済み施策を起点に、**対象リポジトリの実構造にgroundした Story + Spec** を生成し、指定バックログに起票（またはローカル出力）する。特定ツール連携の専用版スキル（v1.1）を、任意リポジトリ・任意バックログに向けられる汎用スキルへ翻案したもの。
+議論／議事録／選定済み施策を起点に、**対象リポジトリの実構造にgroundした Story + Spec** を生成し、指定バックログに起票（またはローカル出力）する。任意リポジトリ・任意バックログに向けられる汎用スキル。
 
 **収束の中核:** 抽象的な施策（「補充リマインドをやる」）を、複数Subagentで「既存コードのどこに何を実装するか」まで**絞り込む**。発散（広げる）の対に位置する収束（実装可能な1形に落とす）フェーズを担う。
 
@@ -145,10 +145,10 @@ detail_level: standard
 ```
 /spec-story-starter
 source: @議事録_XXX
-feature_label: 条件分岐ノード
+feature_label: 補充リマインド配信
 target_repo: <your-repo>/path/to/product-repo
-backlog_db_url: https://notion.so/.../ProductBacklog-DB
+backlog_db_url: https://example.com/your-backlog-db
 ```
 
 ---
-**作成日:** 2026-07-08 ｜ **由来:** 特定ツール連携の専用版スキル（v1.1）の汎用・ローカル・Subagent収束型翻案
+**作成日:** 2026-07-08

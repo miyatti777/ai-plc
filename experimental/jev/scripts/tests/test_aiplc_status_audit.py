@@ -413,7 +413,7 @@ class AuditTest(unittest.TestCase):
         for s in ["キャリアの相談", "経費申請完了", "人事評価", "役員会の資料", "給与テーブル",
                   "Zetaproj の件", "ゼータ案件の整理", "L-9999 の資料", "Flow/202601/2026-01-01/sample-zetagame"]:
             self.assertFalse(jev_client.redact(s)[0], s)
-        for s in ["回帰評価の順位付け", "ai-harness-learning", "zetagameplan"]:
+        for s in ["回帰評価の順位付け", "sample-harness-notes", "zetagameplan"]:
             self.assertTrue(jev_client.redact(s)[0], s)
 
 

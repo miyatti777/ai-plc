@@ -1,6 +1,6 @@
 ---
 name: wire-aa-authoring
-description: Story/Spec と対象リポジトリを起点に、画面UIの「現状」と「変更後」を ASCII Art（AA）ワイヤフレームで描き、Storyに設計決定ログを追記する。target_repoのcomponentを調査して実装状況にground。抽象仕様を"見える画面"まで収束させる可視化フェーズに使う。特定ツール連携の専用版スキルのローカル/汎用翻案。
+description: Story/Spec と対象リポジトリを起点に、画面UIの「現状」と「変更後」を ASCII Art（AA）ワイヤフレームで描き、Storyに設計決定ログを追記する。target_repoのcomponentを調査して実装状況にground。抽象仕様を"見える画面"まで収束させる可視化フェーズに使う。
 ---
 
 # wire-aa-authoring — WireAA Authoring（汎用・Subagent・ASCII Art）
@@ -120,4 +120,4 @@ tier: full
 > ⚠️ story/spec は前段（spec-story-starter）でライブ生成される。事前に用意しない。既存の backlog Story（例: `examples/kotonoha/backlog/stories/ST-KTN-002_*`）を対象に単体実行することも可。
 
 ---
-**作成日:** 2026-07-08 ｜ **由来:** 特定ツール連携の専用版スキル（v1.1）の汎用・ローカル・Subagent翻案。次段: spec-story-starter → wire-aa-authoring で収束チェーン完成
+**作成日:** 2026-07-08 ｜ **次段:** spec-story-starter → wire-aa-authoring で収束チェーン完成
