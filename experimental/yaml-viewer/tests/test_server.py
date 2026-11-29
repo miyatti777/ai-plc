@@ -292,6 +292,202 @@ class FindTest(unittest.TestCase):
         self.assertFalse(f["hypotheses"]["exists"]); self.assertEqual(f["hypotheses"]["rows"], [])
 
 
+def make_layer(flow: Path, month: str, day: str, name: str, sid: str, box: bool = True, display: str = "", goal: str = "") -> Path:
+    layer = flow / month / day / name
+    layer.mkdir(parents=True)
+    text = f"scope_id: {sid}\n"
+    if display:
+        text += f"display_name: {display}\n"
+    if goal:
+        text += f"goal: {{description: {goal}}}\n"
+    (layer / "intent.yaml").write_text(text, encoding="utf-8")
+    if box:
+        (layer / "Sheets").mkdir()
+        (layer / "Sheets" / "todo.yaml").write_text(TODO, encoding="utf-8")
+    return layer
+
+
+def set_saved(layer: Path, seconds: int) -> None:
+    """Layer のファイルの保存時刻をそろえる（並びのテスト用）。"""
+    for f in [layer / "intent.yaml", *(layer / "Sheets").glob("*.yaml")]:
+        os.utime(f, (seconds, seconds))
+
+
+class WideScanTest(unittest.TestCase):
+    """Flow の全部の月・箱の無い Layer・検索・同じ scope_id の候補（HTTP 越し）。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.root = Path(cls.tmp.name)
+        cls.flow = cls.root / "Flow"
+        cls.old = make_layer(cls.flow, "202501", "2025-01-05", "old-box", "L-old", display="古い案件", goal="一年前のアンケートを集計する")
+        cls.oldnb = make_layer(cls.flow, "202502", "2025-02-01", "old-nobox", "L-oldnb", box=False, display="箱の無い古い案件")
+        cls.mid = make_layer(cls.flow, "202606", "2026-06-10", "mid", "L-mid", display="真ん中", goal="手順書の目次を直す")
+        cls.new = make_layer(cls.flow, "202611", "2026-11-20", "new", "L-new", display="新しい案件", goal="アンケートの様式を決める")
+        cls.dup1 = make_layer(cls.flow, "202610", "2026-10-01", "dup-a", "L-dup", display="重複A")
+        cls.dup2 = make_layer(cls.flow, "202611", "2026-11-02", "dup-b", "L-dup", display="重複B")
+        # 走査しない場所: Documents の中の写し・隠しフォルダ・日付の形でない月
+        make_layer(cls.flow, "202611", "2026-11-20", "new/Documents/copy", "L-copy")
+        make_layer(cls.flow, "202611", "2026-11-20", ".hidden", "L-hidden")
+        make_layer(cls.flow, "templates", "2026-11-20", "tpl", "L-tpl")
+        for i, layer in enumerate([cls.old, cls.mid, cls.dup1, cls.dup2, cls.new]):
+            set_saved(layer, 1_700_000_000 + i * 100)
+        set_saved(cls.old, 1_700_009_999)  # 古い月でも、最後に保存したものが先頭
+        os.utime(cls.oldnb / "intent.yaml", (1_600_000_000, 1_600_000_000))
+        server.RELOAD_TTL = 0.0
+        cls.srv = server.build_server([], 0, cls.root, flow=True)
+        cls.port = cls.srv.server_address[1]
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown(); cls.srv.server_close(); cls.tmp.cleanup()
+
+    get = ServerTest.get
+
+    def items(self, query=""):
+        st, body = self.get("/api/list" + query); self.assertEqual(st, 200)
+        return json.loads(body)
+
+    def test_old_months_and_boxless_are_listed_and_found(self):
+        j = self.items()
+        ids = [i["scope_id"] for i in j["items"]]
+        self.assertEqual(ids, ["L-old", "L-new", "L-dup", "L-dup", "L-mid", "L-oldnb"])  # 保存の新しい順
+        self.assertEqual(j["total"], 6); self.assertEqual(j["matched"], 6)
+        by = {i["scope_id"]: i for i in j["items"] if i["scope_id"] != "L-dup"}
+        self.assertTrue(by["L-old"]["has_registers"]); self.assertFalse(by["L-oldnb"]["has_registers"])
+        self.assertEqual(by["L-old"]["goal"], "一年前のアンケートを集計する")
+        self.assertRegex(by["L-old"]["saved_at"], r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$")
+        for sid in ("L-old", "L-oldnb"):
+            f = json.loads(self.get(f"/api/find?layer={sid}")[1]); self.assertTrue(f["ok"], sid)
+            d = json.loads(self.get(f"/api/state?i={f['index']}")[1]); self.assertEqual(d["scope_id"], sid)
+        for sid in ("L-copy", "L-hidden", "L-tpl"):
+            self.assertFalse(json.loads(self.get(f"/api/find?layer={sid}")[1])["ok"], sid)
+
+    def test_search(self):
+        from urllib.parse import quote
+        def ids(q):
+            return [i["scope_id"] for i in self.items("?q=" + quote(q))["items"]]
+        self.assertEqual(ids("アンケート"), ["L-old", "L-new"])          # Goal
+        self.assertEqual(ids("真ん中"), ["L-mid"])                    # 表示名
+        self.assertEqual(ids("l-OLDNB"), ["L-oldnb"])                # scope_id（大文字小文字を区別しない）
+        self.assertEqual(ids("アンケート 様式"), ["L-new"])               # 空白区切りは全部を含むもの
+        self.assertEqual(ids("2025-02-01"), ["L-oldnb"])             # パス
+        j = self.items("?q=" + quote("どこにも無い言葉")); self.assertEqual(j["items"], []); self.assertEqual(j["total"], 6); self.assertEqual(j["matched"], 0)
+        st, _ = self.get("/api/list?q=" + "x" * 201); self.assertEqual(st, 400)
+
+    def test_duplicate_scope_id_candidates_and_at(self):
+        from urllib.parse import quote
+        st, body = self.get("/api/find?layer=L-dup"); j = json.loads(body)
+        self.assertEqual(st, 200); self.assertFalse(j["ok"]); self.assertEqual(len(j["candidates"]), 2)
+        ats = sorted(c["at"] for c in j["candidates"])
+        self.assertEqual(ats, ["Flow/202610/2026-10-01/dup-a", "Flow/202611/2026-11-02/dup-b"])
+        for c in j["candidates"]:
+            f = json.loads(self.get("/api/find?layer=L-dup&at=" + quote(c["at"]))[1])
+            self.assertTrue(f["ok"]); self.assertEqual(f["index"], c["index"]); self.assertEqual(f["layer"], c["at"])
+            self.assertEqual(json.loads(self.get(f"/api/state?i={f['index']}")[1])["display_name"], c["name"])
+        # at は見つけ済みの Layer との照合だけ。合わない値・絶対パス・別の Layer のパスでは開かず、候補を返す
+        for bad in ("/etc", "../../etc/passwd", str(self.new), "Flow/202611/2026-11-20/new"):
+            f = json.loads(self.get("/api/find?layer=L-dup&at=" + quote(bad))[1])
+            self.assertFalse(f["ok"], bad); self.assertEqual(len(f["candidates"]), 2)
+        # 1件しか無い scope_id に合わない at を付けても、別の場所は開かない
+        f = json.loads(self.get("/api/find?layer=L-new&at=" + quote("Flow/202610/2026-10-01/dup-a"))[1])
+        self.assertFalse(f["ok"]); self.assertEqual([c["at"] for c in f["candidates"]], ["Flow/202611/2026-11-20/new"])
+        st, _ = self.get("/api/find?layer=L-dup&at=" + "x" * 513); self.assertEqual(st, 400)
+
+
+class ScanIntervalTest(unittest.TestCase):
+    """全体の走査の間隔と、その間の走査（Catalog を直接動かす）。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.flow = self.root / "Flow"
+        self.parent = make_layer(self.flow, "202503", "2025-03-03", "parent", "L-parent")
+        make_layer(self.flow, "202611", "2026-11-20", "seed", "L-seed")
+        make_layer(self.flow, "202611", "2026-11-19", "seed2", "L-seed2")
+        make_layer(self.flow, "202610", "2026-10-30", "seed3", "L-seed3")
+        self.cat = server.Catalog([], self.flow, self.root)
+        self.just_scanned()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def just_scanned(self):
+        """全体の走査が今済んだことにする（実際の経過時間に頼らない）。"""
+        self.cat._scanned = self.cat._full_at = time.monotonic() + 3600
+
+    def ids(self):
+        return {i["scope_id"] for i in self.cat.list()["items"]}
+
+    def test_between_full_scans_only_recent_days_and_sublayers(self):
+        make_layer(self.flow, "202611", "2026-11-20", "today", "L-today")          # 新しい日付フォルダ
+        make_layer(self.flow, "202610", "2026-10-30", "lastmonth", "L-lastmonth")  # 1つ前の月の新しい日付フォルダ
+        make_layer(self.flow, "202611", "2026-11-01", "olderday", "L-olderday")    # 同じ月の古い日付フォルダ
+        make_layer(self.flow, "202503", "2025-03-03", "oldmonth", "L-oldmonth")    # 古い月
+        make_layer(self.flow, "202503", "2025-03-03", "parent/sublayers/SG1", "L-parent-SG1")  # 見つけ済みの Layer の sublayers
+        self.assertEqual(self.ids(), {"L-parent", "L-seed", "L-seed2", "L-seed3"})  # SCAN_TTL の内は走査しない
+        self.cat._scanned = float("-inf")  # SCAN_TTL が過ぎたことにする（全体の走査はまだ）
+        self.assertEqual(self.ids(), {"L-parent", "L-seed", "L-seed2", "L-seed3", "L-today", "L-lastmonth", "L-parent-SG1"})
+        self.cat._full_at = float("-inf")  # FULL_SCAN_TTL が過ぎたことにする
+        self.assertEqual(self.ids() - {"L-parent", "L-seed", "L-seed2", "L-seed3", "L-today", "L-lastmonth", "L-parent-SG1"},
+                         {"L-olderday", "L-oldmonth"})
+
+    def test_miss_rescans_everything_but_not_too_often(self):
+        make_layer(self.flow, "202503", "2025-03-03", "late", "L-late-old")
+        self.assertFalse(self.cat.find("L-late-old")["ok"])   # 全体の走査の直後（RESCAN_ON_MISS の内）は、新しい日付フォルダだけ
+        self.cat._full_at = time.monotonic() - server.RESCAN_ON_MISS  # RESCAN_ON_MISS が過ぎたことにする（FULL_SCAN_TTL はまだ）
+        self.cat._scanned = time.monotonic() + 3600
+        self.assertTrue(self.cat.find("L-late-old")["ok"])    # 見つからなければ、次の全体の走査を待たずに走査し直す
+
+    def test_moved_or_deleted_layer_leaves_the_list(self):
+        import shutil
+        a = make_layer(self.flow, "202611", "2026-11-20", "a", "L-a")
+        gone = make_layer(self.flow, "202611", "2026-11-20", "gone", "L-gone")
+        self.cat._scanned = float("-inf")
+        self.assertTrue({"L-a", "L-gone"} <= self.ids())
+        idx_a = self.cat.find("L-a")["index"]; idx_gone = self.cat.find("L-gone")["index"]
+        a.rename(a.with_name("a2")); shutil.rmtree(gone)
+        self.cat._scanned = float("-inf")  # 間の走査でも外す
+        self.assertNotIn("L-gone", self.ids())
+        f = self.cat.find("L-a")           # 名前を替えた Layer は1件だけ（前の場所は候補に残らない）
+        self.assertTrue(f["ok"]); self.assertEqual(f["layer"], "Flow/202611/2026-11-20/a2"); self.assertNotEqual(f["index"], idx_a)
+        self.assertFalse(self.cat.state(idx_a)["ok"]); self.assertFalse(self.cat.state(idx_gone)["ok"])
+        self.assertFalse(self.cat.find("L-gone")["ok"])
+
+    def test_layer_back_at_same_place_keeps_its_number_and_path_source_stays(self):
+        b = make_layer(self.flow, "202611", "2026-11-20", "b", "L-b")
+        outside = make_layer(self.root / "elsewhere", "202611", "2026-11-20", "o", "L-o")
+        cat = server.Catalog([outside], self.flow, self.root)
+        ib = cat.find("L-b")["index"]; io = cat.find("L-o")["index"]
+        (b / "intent.yaml").rename(b / "intent.tmp"); (outside / "intent.yaml").unlink()
+        cat._scanned = float("-inf"); cat.list()
+        self.assertFalse(cat.state(ib)["ok"])  # Flow の Layer は外れる
+        self.assertTrue(cat.state(io)["ok"])   # --path で渡した置き場は外さない
+        (b / "intent.tmp").rename(b / "intent.yaml")
+        cat._scanned = float("-inf"); cat.list()
+        self.assertEqual(cat.find("L-b")["index"], ib)  # 同じ場所に戻ったら同じ番号
+        self.assertTrue(cat.state(ib)["ok"])
+
+    def test_path_source_wins_only_without_at(self):
+        outside = make_layer(self.root / "elsewhere", "202611", "2026-11-20", "seed", "L-seed")
+        cat = server.Catalog([outside], self.flow, self.root)
+        f = cat.find("L-seed"); self.assertTrue(f["ok"]); self.assertEqual(cat.state(f["index"])["origin"], "path")
+        g = cat.find("L-seed", "Flow/202611/2026-11-20/seed"); self.assertTrue(g["ok"]); self.assertEqual(cat.state(g["index"])["origin"], "flow")
+        h = cat.find("L-seed", "nowhere"); self.assertFalse(h["ok"]); self.assertEqual(len(h["candidates"]), 2)
+
+    def test_boxless_layer_gets_box_on_next_scan(self):
+        layer = make_layer(self.flow, "202611", "2026-11-20", "nobox", "L-nb", box=False)
+        self.cat._scanned = float("-inf")
+        it = [i for i in self.cat.list()["items"] if i["scope_id"] == "L-nb"][0]
+        self.assertFalse(it["has_registers"])
+        (layer / "Sheets").mkdir(); (layer / "Sheets" / "wbs.yaml").write_text(WBS, encoding="utf-8")
+        self.cat._scanned = float("-inf")
+        it2 = [i for i in self.cat.list()["items"] if i["scope_id"] == "L-nb"][0]
+        self.assertTrue(it2["has_registers"]); self.assertEqual(it2["index"], it["index"])
+
+
 class HelperTest(unittest.TestCase):
     def test_jsonable(self):
         import datetime
