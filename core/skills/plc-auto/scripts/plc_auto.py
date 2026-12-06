@@ -179,11 +179,12 @@ def recurring_only_count(layer):
 
 
 RECURRING_GAP_DAYS = {"daily": 1, "weekly": 7}
+RECURRING_CALENDAR = {"monthly"}   # once per calendar month: due when the last run is in an earlier month
 
 
 def due_recurring(layer, today=None):
     """回す日（04-operation Phase 1）に当たる運用タスクの ID。自動完走では回さないので、停止・終了の文に添えるだけ
-    daily は前回から1日・weekly は7日。per_meeting は会議の後に本人が呼ぶので添えない。
+    daily は前回から1日・weekly は7日・monthly は前回と違う暦の月。per_meeting は会議の後に本人が呼ぶので添えない。
     scheduled_for（回し始める日）が今日より後なら当たらない。retired_at のある運用タスクは除く"""
     d = layer_dir(layer)
     if d is None or not (d / "backlog.yaml").exists():
@@ -205,11 +206,14 @@ def due_recurring(layer, today=None):
         if kind == "per_meeting":   # 会議の後に本人が呼ぶもので、日では決まらないので添えない
             continue
         gap = RECURRING_GAP_DAYS.get(kind)
-        if gap is None:
+        if gap is None and kind not in RECURRING_CALENDAR:
             continue
         runs = [_scheduled_date((x or {}).get("date")) for x in (t.get("runs") or []) if isinstance(x, dict)]
         runs = [x for x in runs if x and x <= today]
-        if not runs or (today - max(runs)).days >= gap:
+        if kind in RECURRING_CALENDAR:
+            if not runs or (max(runs).year, max(runs).month) < (today.year, today.month):
+                out.append(str(t.get("id")))
+        elif not runs or (today - max(runs)).days >= gap:
             out.append(str(t.get("id")))
     return out
 

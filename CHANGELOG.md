@@ -13,6 +13,38 @@ AI-PLC の変更履歴です。版は2種類あり、別々に数えます。
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-06
+
+実験版パッケージ（`experimental/jev/`）は **1.12.0-exp.2 のまま**です。
+
+持ち込みのアドオン（自分で用意した進め方の一式を Layer に結び付けて使う仕組み）でできることを増やしました。持ち込みのアドオンを使っていない Layer の動きは、運用タスクの `recurrence` に `monthly` を書けるようになったことを除いて変わりません。
+
+### 追加
+
+- **`/plc-addon-op`（Codex では `$plc-addon-op`）: 持ち込みのアドオンが宣言した操作を呼ぶ入口。** アドオンの案内（guide）の `ADDON_OPERATIONS` に書かれた操作（箱の中の1件を足す・直す・一覧にする など）を、Task を立てずに呼べます。引数なしで呼ぶと、その Layer で使える操作の一覧が出ます。持ち込みのアドオンの無い Layer では使いません
+- **操作ごとのコマンド（任意）。** アドオンが操作の宣言に `command_prefix`（英小文字で始まる 2〜12 文字。`plc`・`pm`・`ppm` は使えません）を書くと、`/plc-addon-op --commands` で、操作ごとの薄いコマンド `/<接頭辞>-<操作名>` を作れます
+  - 作る前に、作るファイルの一覧を見せて確認を取ります。同じ名前のコマンドやスキルが既にあるときは作りません
+  - 作るのは `.claude/commands/<接頭辞>-<操作名>.md` と、Codex の入口を入れている環境では `.agents/skills/ai-plc/<接頭辞>-<操作名>/SKILL.md` です。中身は `/plc-addon-op` を呼ぶ決まった文面だけで、アドオンの文章は入りません
+  - 宣言から消えた操作のコマンドは、消す候補として一覧に出ます（道具は消しません）
+  - 道具は `.claude/skills/ai-plc/scripts/plc_addon_commands.py`（`plan`・`apply`・`list`）です
+- **月次の運用タスクの雛形。** アドオンの運用タスクの雛形（`recurring_templates`）に `recurrence: monthly`（暦の月に1回）を書けます。雛形に `form_id` を書くと、その回の Task をアドオンのどの型で作るかが、案に付きます。`/plc-auto` も暦の月で次の回を数えます
+- **アドオンの道具の宣言（manifest の `tools`。任意）。** 型の手順の中で AI に実行させるスクリプトなどを宣言すると、binding が hash を固定し、型を読むたびに同じファイルかを確かめます
+- **初期化の型を使ったことの記録（`addon_init_record`）。** Collection でアドオンの初期化の型を使ったことを Layer に残し、後の Stage が同じ版のアドオンで続けているかを確かめます
+- **改版の後の点検（`--stage refs_review`）。** アドオンを改版して binding を作り直した後に、Task が指している型の版が今の binding と合うかを一覧にします（読むだけ）
+- **ビューアに出す表の宣言（`ADDON_VIEWS`。任意）。** アドオンが Layer に作る表を宣言する形を決めました。同梱の `experimental/yaml-viewer` の今の版は、この宣言をまだ読みません
+- アドオンの契約に v0.7〜v0.12 を足しました（`.claude/skills/ai-plc/references/addon-seam-contract_v0.7.yaml` 〜 `_v0.12.yaml`）。v0.6 までの契約で作ったアドオンは、そのまま使えます
+
+### 変更
+
+- 01-collection・02-inception・03-construction・04-operation に、上の追加に合わせた手順を書き足しました。運用タスクの `recurrence: monthly` は、アドオンの無い Layer の backlog でも使えます。それ以外の手順は、持ち込みのアドオンのある Layer だけが通ります
+- `.claude/rules/ai-plc-system.md` §6 のユーティリティの一覧に `plc-addon-op` を足しました
+- Codex の入口の点検（`check_adapters.py`）は、操作ごとのコマンドとして作られた入口を数えません
+
+### 上げ方
+
+- いつもどおり `./install.sh --target <プロジェクト>` を実行します。増えるのは `/plc-addon-op` のコマンドとスキル、Codex の入口1本、道具 `plc_addon_commands.py`、契約のファイル6本です。消えるファイルはありません
+- 操作ごとのコマンドは installer が配るファイルではないので、上げ直しても上書きされず、アンインストールでも残ります
+
 ## [2.6.1] - 2026-11-29
 
 実験版パッケージ（`experimental/jev/`）は **1.12.0-exp.2 のまま**です。

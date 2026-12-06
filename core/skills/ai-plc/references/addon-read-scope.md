@@ -23,7 +23,7 @@
 | 案件Layer | 必要なTaskのcommand_template_ref（必要時だけ） | helperが実AGTの有無を確認しConstruction/Operationを案内 |
 | callerの通常正本 | context.yamlなど、その相談の判断に必要な箇所 | 通常Skill側の背景確認。helperが全contextを読んだとは言わない |
 | 案件Layer（inception_recurring のときだけ） | intent.yaml・guide_ref の案内1件・あれば backlog.yaml | 運用タスクの雛形の宣言を読み、案を返す（書かない） |
-| 共有インストール | .claude/skills/ai-plc/scripts/plc_addon.py、入口Skill、addon-seam.md、固定 addon-seam-contract_v0.1/v0.2/v0.3.yaml（使う stage の分） | 稼働中の共有code/契約の利用許可。案件データrootとは独立 |
+| 共有インストール | .claude/skills/ai-plc/scripts/plc_addon.py、入口Skill、addon-seam.md、固定 addon-seam-contract_v0.1/v0.2/v0.3/v0.7/v0.8/v0.10/v0.11/v0.12.yaml（使う stage の分） | 稼働中の共有code/契約の利用許可。案件データrootとは独立 |
 
 Case scopeはLayer内の相対名、common scopeは別途許可されたcommon_rootへ解決する。必要rootをcallerが明示し、ファイル・親symlink/外root/不明・hash不一致はHold。案内本文の上限は各64KiB、metadataは各256KiB。A1は型名を返すだけで型本文を読まない。max_form_itemsは型名の返却数上限であり、一Taskに複数型を使う許可ではない。
 

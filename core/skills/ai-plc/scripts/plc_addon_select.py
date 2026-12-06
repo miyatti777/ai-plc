@@ -200,6 +200,35 @@ def _profile(case, binding, read_roots, common_root):
     return block["exclusive_group"], None
 
 
+def _operations(case, binding, read_roots, common_root):
+    """Operations the case addon declares in its common file (contract v0.10): (declaration or None, note or None).
+
+    The declaration is {"operations": [...], "command_prefix": str or None} (command_prefix: contract v0.12).
+
+    Never raises: an unreadable or invalid declaration gives no operations and one note (the stage that reads an
+    operation form, plc_addon.py --stage addon_operation, is the one that Holds). A list, never a permission.
+    """
+    ref = binding["common_contract_ref"]
+    try:
+        if ref.get("kind") != "file":
+            return None, None
+        if ref.get("scope") == "case":
+            target, roots = case / ref["relative_name"], [Path(r).resolve(strict=True) for r in (read_roots or [])]
+        elif common_root is not None:
+            root = Path(common_root).resolve(strict=True)
+            target, roots = root / ref["relative_name"], [root]
+        else:
+            return None, None   # the profile step already notes that the common file cannot be read
+        if not roots:
+            return None, None
+        raw = base._bytes(target, roots, base.MAX_RESOURCE_BYTES)
+        if hashlib.sha256(raw).hexdigest() != ref["sha256"]:
+            return None, None   # the profile step Holds on this before
+        return base.operations_declaration(raw.decode("utf-8"), binding), None
+    except (base.Held, OSError, ValueError, TypeError, KeyError, UnicodeDecodeError, yaml.YAMLError) as exc:
+        return None, "操作の宣言を読めない（" + type(exc).__name__ + ": " + str(exc)[:120] + "）"
+
+
 def split_addons(bindings, rows, check_case=None):
     """Split intent.addons into (bundled entries by addon_id, case bindings in order). Raise Hold.
 
@@ -318,8 +347,15 @@ def selected_addons(layer, *, read_roots=None, common_root=None, catalog_path=No
                 raise Hold("invalid_profile_declaration", "unknown exclusive group: " + group)
             if why is not None and why != "宣言なし":
                 notes.append(why + "（" + binding["addon_id"] + "）")
-            case_out.append({"addon_id": binding["addon_id"], "addon_version": binding["addon_version"],
-                             "exclusive_group": group})
+            entry = {"addon_id": binding["addon_id"], "addon_version": binding["addon_version"], "exclusive_group": group}
+            declared, op_note = _operations(case, binding, read_roots, common_root)
+            if op_note is not None:
+                notes.append(op_note + "（" + binding["addon_id"] + "）")
+            if declared and declared["operations"]:   # only when declared: an addon without the block returns the same keys as before v0.10
+                entry["operations"] = declared["operations"]
+                if declared["command_prefix"]:   # only when declared (contract v0.12)
+                    entry["command_prefix"] = declared["command_prefix"]
+            case_out.append(entry)
 
         for name, group in groups.items():
             members = [s["addon_id"] for s in selected if s["exclusive_group"] == name]

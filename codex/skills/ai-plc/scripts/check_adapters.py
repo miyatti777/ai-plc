@@ -92,7 +92,9 @@ def audit(root):
         names.add(name)
         check_adapter(name, canonical)
     for path in adapter_root.glob("*/SKILL.md"):
-        entry, _ = metadata(path)
+        entry, text = metadata(path)
+        if "<!-- ADDON_COMMAND: " in text and ".claude/skills/plc-addon-op/SKILL.md" in text:
+            continue   # a per-operation entry made by plc_addon_commands.py for a brought-in addon
         if entry["name"] not in names:
             errors.append(f"Adapter without canonical skill: {path.relative_to(root)}")
     resources = [adapter_root / "references/codex-runtime.md",

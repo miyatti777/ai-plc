@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import stat
 
 import yaml
@@ -18,6 +19,9 @@ import yaml
 MAX_INPUT_BYTES = 262144
 MAX_RESOURCE_BYTES = 65536
 MAX_BINDINGS = 16
+MAX_TOOLS = 16            # contract v0.8 AddonToolRef
+MAX_TOOL_BYTES = 1048576
+BINDING_SCHEMAS = ("0.1", "0.2")   # 0.2 = 0.1 plus the optional field tools
 CONTRACT = Path(__file__).resolve().parents[1] / "references/addon-seam-contract_v0.1.yaml"  # .claude/skills/ai-plc/scripts -> ../references
 TASK_CONTRACT = CONTRACT.with_name("addon-seam-contract_v0.2.yaml")
 
@@ -126,10 +130,13 @@ def _binding(binding, types):
     if not isinstance(binding, dict):
         raise Held("addon binding must be a mapping")
     fields = types["AddonBinding"]["field_contracts"]
-    if any(k not in fields and k != "schema_version" for k in binding):
-        raise Held("unknown addon binding field")
-    if binding.get("schema_version", "0.1") != "0.1":
+    schema = binding.get("schema_version", "0.1")
+    if schema not in BINDING_SCHEMAS:
         raise Held("unknown binding schema version")
+    # contract v0.8: tools belongs to binding schema 0.2 only, whichever older contract file the calling stage reads
+    extra = {"schema_version", "tools"} if schema == "0.2" else {"schema_version"}
+    if any(k not in fields and k not in extra for k in binding) or ("tools" in binding and schema != "0.2"):
+        raise Held("unknown addon binding field")
     for key, field in fields.items():
         if field["required"] and key not in binding:
             raise Held("missing addon field: " + key)
@@ -148,6 +155,20 @@ def _binding(binding, types):
         _reference(form["form_ref"])
     if len(ids) != len(set(ids)):
         raise Held("duplicate form_id")
+    if "tools" in binding:
+        tools = binding["tools"]
+        if not isinstance(tools, list) or not 0 < len(tools) <= MAX_TOOLS:
+            raise Held("invalid bounded tools list")
+        tool_ids = []
+        for tool in tools:
+            if not isinstance(tool, dict) or set(tool) != {"tool_id", "tool_ref"}:
+                raise Held("invalid tool declaration")
+            tool_ids.append(_text(tool["tool_id"], "tool_id"))
+            _reference(tool["tool_ref"])
+            if tool["tool_ref"]["kind"] != "file" or tool["tool_ref"]["scope"] != binding["guide_ref"]["scope"]:
+                raise Held("tool reference must be a file in the same place as the addon")
+        if len(tool_ids) != len(set(tool_ids)):
+            raise Held("duplicate tool_id")
     limits = binding["read_limits"]
     if not isinstance(limits, dict):
         raise Held("read_limits must be a mapping")
@@ -319,7 +340,7 @@ def consult(layer, *, allowed_roots, common_root=None, verified_selections=(),
             return _held("Layer trial policy is unsupported; hold before private/claim/Backfill", coverage)
         if intent.get("status") in ("cancelled", "paused", "deferred", "blocked"):
             return _held("Layer stopped or held; no addon execution recommendation", coverage)
-        bindings = _case_bindings(intent.get("addons"))  # bundled entries removed
+        bindings = _case_bindings(intent.get("addons"))  # Bundled entries removed
         if not bindings:
             return {"route": "unselected", "additional_reads": 0, "private_reads": 0,
                     "message": "retain existing ordinary consultation"}
@@ -379,10 +400,10 @@ def consult(layer, *, allowed_roots, common_root=None, verified_selections=(),
 
 
 # ADDON-INIT:BEGIN
-ADDON_INIT_FIELDS = {"addon_id", "addon_version", "form_id", "declared_in", "manifest_sha256"}
+ADDON_INIT_FIELDS = {"addon_id", "addon_version", "form_id", "declared_in", "manifest_sha256", "declared_scope"}
 
 
-def _addon_init_flag(intent, binding, form_id, read_case_file):
+def _addon_init_flag(intent, binding, form_id, read_case_file, read_common_file=None):
     """Validate optional intent.addon_init and return whether form_id is the declared initialization form.
 
     Absent addon_init keeps the previous behavior (False). A present but inconsistent declaration Holds;
@@ -395,6 +416,10 @@ def _addon_init_flag(intent, binding, form_id, read_case_file):
         raise Held("invalid addon_init declaration")
     for key in ("addon_id", "addon_version", "form_id"):
         _text(init[key], "addon_init." + key)
+    # Declared_scope common = the manifest is under the caller's explicit common root (default: the Layer)
+    scope = init.get("declared_scope", "case")
+    if scope not in ("case", "common") or ("declared_scope" in init and "declared_in" not in init):
+        raise Held("invalid addon_init declared_scope")
     if init["addon_id"] != binding["addon_id"]:
         return False  # the declaration belongs to another addon; this form is simply not the init form
     if init["addon_version"] != binding["addon_version"]:
@@ -408,10 +433,97 @@ def _addon_init_flag(intent, binding, form_id, read_case_file):
         relative = Path(name)
         if relative.is_absolute() or ".." in relative.parts or "\\" in name:
             raise Held("addon_init manifest outside Layer")
-        if hashlib.sha256(read_case_file(relative)).hexdigest() != init["manifest_sha256"]:
+        reader = read_case_file
+        if scope == "common":
+            if read_common_file is None:
+                raise Held("explicit common root missing for addon_init manifest")
+            reader = read_common_file
+        if hashlib.sha256(reader(relative)).hexdigest() != init["manifest_sha256"]:
             raise Held("addon_init manifest hash mismatch")
     return init["form_id"] == form_id
 # ADDON-INIT:END
+
+
+# The record of the brought-in addon's initialization (intent.addon_init_record). intent.mode_init stays
+# the record of the bundled method's initialization, so a Layer can hold both. Absent record = the earlier behaviour.
+ADDON_INIT_RECORD_FIELDS = {"addon_id", "addon_version", "form_id", "state", "done_at", "outputs", "form_sha256", "tools_sha256"}
+
+
+def _is_digest(value):
+    return isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
+
+
+def _tools_digest(binding):
+    """One digest for the tools a binding pins (contract v0.11). A binding without tools gives the digest of no tools."""
+    pins = sorted([str(t.get("tool_id")), str((t.get("tool_ref") or {}).get("sha256"))]
+                  for t in (binding.get("tools") or []) if isinstance(t, dict))
+    return hashlib.sha256(json.dumps(pins, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def _init_pins(intent, addon_id, form_id):
+    """(form sha256, tools digest) the current binding pins for the initialization form, or None unless exactly one
+    brought-in binding has that addon_id and that form."""
+    found = []
+    for binding in intent.get("addons") or []:
+        if isinstance(binding, dict) and "source" not in binding and binding.get("addon_id") == addon_id:
+            forms = binding.get("forms")
+            pins = [f["form_ref"].get("sha256") for f in (forms if isinstance(forms, list) else [])
+                    if isinstance(f, dict) and f.get("form_id") == form_id and isinstance(f.get("form_ref"), dict)]
+            found.append((pins[0], _tools_digest(binding)) if len(pins) == 1 and _is_digest(pins[0]) else None)
+    return found[0] if len(found) == 1 else None
+
+
+def _addon_init_record_state(intent):
+    """Validate optional intent.addon_init_record and return None (absent), "pending" or "done".
+
+    The record names the same addon and form as intent.addon_init. It is a record written by Collection Phase 7.5;
+    it never selects an addon or grants a write, and the output hashes are a record of what was made, not re-checked here.
+    Contract v0.11 carry-over: after a revision (the addon version differs) a done record still counts while the
+    initialization form and the pinned tools are the same bytes as when it ran (form_sha256 / tools_sha256).
+    """
+    record = intent.get("addon_init_record", None)
+    if record is None:
+        return None
+    if (not isinstance(record, dict) or set(record) - ADDON_INIT_RECORD_FIELDS
+            or not {"addon_id", "addon_version", "form_id", "state"} <= set(record)):
+        raise Held("invalid addon_init_record")
+    init = intent.get("addon_init", None)
+    if not isinstance(init, dict) or any(record[k] != init.get(k) for k in ("addon_id", "form_id")):
+        raise Held("addon_init_record does not match intent.addon_init")
+    state = record["state"]
+    if state not in ("pending", "done"):
+        raise Held("unknown addon_init_record state")
+    for key in ("form_sha256", "tools_sha256"):
+        if key in record and not _is_digest(record[key]):
+            raise Held("invalid addon_init_record " + key)
+    if "tools_sha256" in record and "form_sha256" not in record:
+        raise Held("addon_init_record tools_sha256 needs form_sha256")   # the two pins are written together
+    same_version = record["addon_version"] == init.get("addon_version")
+    if not same_version or "form_sha256" in record:
+        # a record that carries the form hash is compared with what the current binding pins, also within one version
+        pins = _init_pins(intent, record["addon_id"], record["form_id"])
+        carried = (state == "done" and "form_sha256" in record and pins is not None
+                   and record["form_sha256"] == pins[0]
+                   and record.get("tools_sha256", _tools_digest({})) == pins[1])
+        if not carried and not (same_version and state == "pending"):
+            raise Held("addon_init_record does not match intent.addon_init")
+    if state == "done":
+        done_at = record.get("done_at")
+        if not (isinstance(done_at, (dt.datetime, dt.date)) or (isinstance(done_at, str) and done_at.strip())):
+            raise Held("addon_init_record done without done_at")
+        outputs = record.get("outputs", [])
+        if not isinstance(outputs, list):
+            raise Held("addon_init_record outputs must be a list")
+        for item in outputs:
+            if not isinstance(item, dict) or set(item) != {"path", "sha256"}:
+                raise Held("invalid addon_init_record output")
+            name = _text(item["path"], "addon_init_record output path")
+            relative = Path(name)
+            if relative.is_absolute() or ".." in relative.parts or "\\" in name:
+                raise Held("addon_init_record output outside Layer")
+            if not _is_digest(item["sha256"]):
+                raise Held("invalid addon_init_record output sha256")
+    return state
 
 
 # ADDON-NORMAL:BEGIN
@@ -535,12 +647,18 @@ def task_inputs(layer, *, allowed_roots, verified_selections=(), common_root=Non
         if expected is not None and expected != ref:
             raise Held("registered Task/form/version/hash changed; no automatic update")
         # ADDON-INIT:BEGIN 初期化タスクの宣言（intent.addon_init。無ければ従来どおり）
-        is_init_form = _addon_init_flag(intent, binding, form_id, lambda rel: read(case / rel))
+        is_init_form = _addon_init_flag(
+            intent, binding, form_id, lambda rel: read(case / rel),
+            (lambda rel: read(Path(common_root).resolve(strict=True) / rel)) if common_root else None)
         # ADDON-INIT:END
         # COLLECTION-INIT:BEGIN Collection の最後の初期化の段（addon-seam.md の初期化の宣言）。宣言どおりの初期化の型だけを Task 無しで読む
         if stage == "collection_init" and is_init_form is not True:
             raise Held("collection_init reads only the declared initialization form (intent.addon_init)")
         # COLLECTION-INIT:END
+        # While the addon's own initialization is recorded as not done, only the init form is readable
+        init_record_state = _addon_init_record_state(intent)
+        if init_record_state == "pending" and stage != "collection_init":
+            raise Held("addon initialization is not done (intent.addon_init_record); run 01-collection Phase 7.5 first")
         authorization_mode = None
         if stage == "operation":
             # ADDON-NORMAL:BEGIN 通常の1件の照合（実行の記録が無い又は終わっているときだけ。条件は addon-seam.md の同じ印の節）
@@ -605,29 +723,330 @@ def task_inputs(layer, *, allowed_roots, verified_selections=(), common_root=Non
             resources.append({"role": role, "ref": dict(resource), "text": raw.decode("utf-8"),
                               "trust": "task data only; not authority or executable commands"})
             coverage["retrieved_count"] += 1
+        # contract v0.8 AddonToolRef: the stages that return a form body check every pinned tool; the body is not returned
+        checked_tools = []
+        if stage in ("operation", "collection_init"):
+            for tool in binding.get("tools", []):
+                resource = tool["tool_ref"]
+                coverage["attempted_scope"].append(dict(resource))
+                base = case if resource["scope"] == "case" else (Path(common_root).resolve(strict=True) if common_root else None)
+                if base is None:
+                    raise Held("explicit common root missing")
+                raw = read(base / resource["relative_name"], limit=MAX_TOOL_BYTES)
+                if hashlib.sha256(raw).hexdigest() != resource["sha256"]:
+                    raise Held("tool hash mismatch: " + tool["tool_id"])
+                checked_tools.append({"tool_id": tool["tool_id"], "ref": dict(resource), "verified": True,
+                                      "trust": "same bytes as pinned by the binding; not a permission to run"})
+                coverage["retrieved_count"] += 1
         for path, raw, read_roots, limit in snapshots:
             if _bytes(path, read_roots, limit) != raw:
                 raise Held("source changed during Task input read")
         coverage["coverage_state"] = "retrieved"
-        return {"route": {"operation": "task_inputs", "collection_init": "init_inputs"}.get(stage, "task_refs"),
+        tool_fields = {"tools": checked_tools} if checked_tools else {}   # absent for bindings without tools (same keys as before)
+        return {**tool_fields,
+                "route": {"operation": "task_inputs", "collection_init": "init_inputs"}.get(stage, "task_refs"),
                 "stage": stage, "addon_refs": [ref], "reference_block": yaml.safe_dump({"addon_refs": [ref]}, allow_unicode=True, sort_keys=False),
                 "input_data": resources, "read_coverage": coverage, "dispatch": False,
                 "writes": False, "private_reads": 0, "MatterTrace_generated": False,
                 "authorization_mode": authorization_mode,
                 "is_init_form": is_init_form,
+                "addon_init_record_state": init_record_state,
+                **({"init_record_pins": {"form_sha256": ref["form_ref"]["sha256"], "tools_sha256": _tools_digest(binding)}}
+                   if stage == "collection_init" else {}),
                 "execution_note": ("実施：初期化の型の読取のみ（実行・保存は 01-collection Phase 7.5 の別の OK の後）" if stage == "collection_init" else "実施：型入力の照合のみ（登録・Task実行・保存はcallerの別許可）")}
     except (Held, OSError, ValueError, TypeError, KeyError, AttributeError, yaml.YAMLError) as exc:
         return _held(type(exc).__name__ + ": " + str(exc), coverage)
 
 
-# ADDON-RECURRING:BEGIN 運用タスクの雛形の案（契約 v0.3 の RecurringTaskTemplate。読み取りだけ・書き込まない）
-RECURRING_CONTRACT = CONTRACT.with_name("addon-seam-contract_v0.3.yaml")
+# After an addon revision, list the Tasks whose addon_refs differ from the current binding (contract v0.8)
+REVIEW_CONTRACT = CONTRACT.with_name("addon-seam-contract_v0.8.yaml")
+CLOSED_TASK_STATES = ("completed", "cancelled")
+
+
+def refs_review(layer, *, allowed_roots, verified_selections=(), common_root=None,
+                trial_requested=False, no_write_requested=False, now=None):
+    """Compare every Task's addon_refs with the current bindings and propose the refs to re-attach.
+
+    Read-only: reads intent.yaml and backlog.yaml only (no addon file), writes nothing. Re-attaching is a
+    Re-Inception change that needs the human's approval; this result is neither approval nor registration.
+    A stopped Layer (cancelled / paused / deferred / blocked) still gets the list: it recommends no execution.
+    common_root is accepted for a uniform call shape and is not read.
+    """
+    instant = now or dt.datetime.now(dt.timezone.utc)
+    coverage = {"source_ref": "Task addon reference review", "attempted_scope": [],
+                "retrieved_count": 0, "coverage_state": "unknown", "missing_fields": [],
+                "unreadable_items": [], "unknown_items": [], "as_of": instant.isoformat(),
+                "evidence_ref": None}
+    if trial_requested is not False or no_write_requested is not False:
+        return {**_held("explicit/unknown trial unsupported before the reference review", coverage), "tasks": []}
+    try:
+        if not allowed_roots or instant.tzinfo is None:
+            raise Held("explicit permitted roots and aware current time required")
+        case = Path(layer).resolve(strict=True)
+        roots = [Path(p).resolve(strict=True) for p in allowed_roots]
+        raw_intent = _bytes(case / "intent.yaml", roots, MAX_INPUT_BYTES)
+        raw_backlog = _bytes(case / "backlog.yaml", roots, MAX_INPUT_BYTES)
+        intent, backlog = _yaml(raw_intent), _yaml(raw_backlog)
+        if "trial_policy" in intent:
+            raise Held("Layer trial policy; hold before the reference review")
+        if not intent.get("scope_id") or backlog.get("scope_id") != intent["scope_id"]:
+            raise Held("intent/backlog scope mismatch")
+        tasks = backlog.get("tasks") or []
+        if not isinstance(tasks, list) or any(not isinstance(t, dict) for t in tasks):
+            raise Held("invalid task list")
+        ids = [t.get("id") for t in tasks]
+        if any(not isinstance(x, str) for x in ids) or len(ids) != len(set(ids)):
+            raise Held("duplicate/unknown task identities")   # same rule as the other stages
+        agent_tasks = (backlog.get("construction") or {}).get("tasks", [])
+        bindings = _case_bindings(intent.get("addons"))
+        with_refs = [t for t in tasks if "addon_refs" in t]
+        if not bindings and not with_refs:
+            return {"route": "unselected", "tasks": [], "additional_reads": 0, "private_reads": 0,
+                    "reason": "no addon binding and no Task with addon_refs", "writes": False}
+        declaration = _yaml(_bytes(REVIEW_CONTRACT, [REVIEW_CONTRACT.parent], MAX_INPUT_BYTES))
+        types = declaration.get("types") or {}
+        if declaration.get("schema_version") != "0.8" or "TaskAddonRefReview" not in types:
+            raise Held("unsupported reference review contract")
+        current = {}
+        for binding in bindings:
+            _binding(binding, types)
+            triple = {k: binding[k] for k in ("addon_id", "addon_version", "selection_ref")}
+            if triple not in verified_selections:
+                raise Held("current caller selection/version not independently verified")
+            if binding["addon_id"] in current:
+                raise Held("duplicate addon binding")
+            current[binding["addon_id"]] = binding
+        rows, counts = [], {"current": 0, "stale": 0, "form_missing": 0, "addon_missing": 0, "invalid": 0}
+        for task in with_refs:
+            refs = task["addon_refs"]
+            # raw YAML values (dates etc.) may not be JSON: return a JSON-safe copy of what is registered
+            row = {"task_id": task.get("id"), "status": task.get("status") if isinstance(task.get("status"), str) else str(task.get("status")),
+                   "registered": json.loads(json.dumps(refs, ensure_ascii=False, default=str)), "proposed_addon_refs": None}
+            ref = refs[0] if isinstance(refs, list) and len(refs) == 1 else None
+            shaped = (isinstance(ref, dict) and set(ref) == {"addon_id", "addon_version", "form_id", "form_ref"}
+                      and all(isinstance(ref[k], str) and ref[k].strip() for k in ("addon_id", "addon_version", "form_id")))
+            if shaped:
+                try:
+                    _reference(ref["form_ref"])
+                except (Held, TypeError, AttributeError):
+                    shaped = False
+            if not shaped:
+                state = "invalid"
+            elif ref["addon_id"] not in current:
+                state = "addon_missing"
+            else:
+                binding = current[ref["addon_id"]]
+                forms = [f for f in binding["forms"] if f["form_id"] == ref["form_id"]]
+                if not forms:
+                    state = "form_missing"
+                else:
+                    now_ref = {"addon_id": binding["addon_id"], "addon_version": binding["addon_version"],
+                               "form_id": ref["form_id"], "form_ref": dict(forms[0]["form_ref"])}
+                    state = "current" if ref == now_ref else "stale"
+                    if state == "stale":
+                        row["proposed_addon_refs"] = [now_ref]
+            counts[state] += 1
+            row["state"] = state
+            row["needs_reattach"] = state != "current" and task.get("status") not in CLOSED_TASK_STATES
+            # a Task that has an Agent definition carries the same refs in its ADDON_REFS block (checked at Operation)
+            row["agent_block_update"] = bool(row["needs_reattach"] and isinstance(agent_tasks, list) and task.get("id") in agent_tasks)
+            rows.append(row)
+        if _bytes(case / "intent.yaml", roots, MAX_INPUT_BYTES) != raw_intent or _bytes(case / "backlog.yaml", roots, MAX_INPUT_BYTES) != raw_backlog:
+            raise Held("source changed during the reference review")
+        coverage["coverage_state"], coverage["retrieved_count"] = "retrieved", 2
+        return {"route": "refs_review", "stage": "refs_review", "tasks": rows, "summary": counts,
+                "to_reattach": [r["task_id"] for r in rows if r["needs_reattach"]],
+                "registration": "付け直しは Re-Inception の差分表に入れて本人の承認を取り、承認の後に proposed_addon_refs を書いて task_version を上げる（この返却は承認・登録ではない）。agent_block_update が true の Task は、その後に /03-construction で Agent 定義の ADDON_REFS の block を作り直す",
+                "read_coverage": coverage, "dispatch": False, "writes": False, "private_reads": 0,
+                "MatterTrace_generated": False, "execution_note": "実施：Task の参照と今の binding の照合のみ（backlog・intent へ書いていない。アドオンのファイルは読んでいない）"}
+    except (Held, OSError, ValueError, TypeError, KeyError, AttributeError, yaml.YAMLError) as exc:
+        return {**_held(type(exc).__name__ + ": " + str(exc), coverage), "tasks": []}
+
+
+# Operations a brought-in addon declares for the items in its own boxes (contract v0.10)
+OPERATION_CONTRACT = CONTRACT.with_name("addon-seam-contract_v0.10.yaml")
+OPERATIONS_BEGIN, OPERATIONS_END = "<!-- ADDON_OPERATIONS:BEGIN -->", "<!-- ADDON_OPERATIONS:END -->"
+OPERATION_FIELDS = {"name", "form_id", "writes", "summary"}
+OPERATION_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
+MAX_OPERATIONS = 16
+MAX_OPERATION_SUMMARY = 200
+# contract v0.12: the optional block field command_prefix names the per-operation commands (<prefix>-<operation>)
+COMMAND_PREFIX = re.compile(r"[a-z][a-z0-9]{1,11}")
+RESERVED_COMMAND_PREFIXES = frozenset({"plc", "pm", "ppm"})   # the prefixes of the core's own commands
+
+
+def operations_block(common_text, binding):
+    """The operations declared in the addon's common file, or None when it has no block. Raises Held when invalid.
+
+    A list for the caller, never a permission. Each operation's body is one form already pinned by the binding.
+    """
+    declared = operations_declaration(common_text, binding)
+    return None if declared is None else declared["operations"]
+
+
+def operations_declaration(common_text, binding):
+    """{"operations": [...], "command_prefix": str or None} from the addon's common file, or None without a block.
+
+    Same checks as operations_block, plus the optional command_prefix (contract v0.12). Raises Held when invalid.
+    """
+    begins, ends = common_text.count(OPERATIONS_BEGIN), common_text.count(OPERATIONS_END)
+    if begins == 0 and ends == 0:
+        return None
+    if begins != 1 or ends != 1 or common_text.index(OPERATIONS_BEGIN) > common_text.index(OPERATIONS_END):
+        raise Held("ADDON_OPERATIONS markers must appear exactly once in order")
+    raw = common_text.split(OPERATIONS_BEGIN)[1].split(OPERATIONS_END)[0].strip()
+    block = _yaml(raw.encode("utf-8")) if raw else {}
+    if not isinstance(block, dict) or "operations" not in block or set(block) - {"operations", "command_prefix"}:
+        raise Held("ADDON_OPERATIONS block must contain operations and, optionally, command_prefix")
+    prefix = block.get("command_prefix")
+    if "command_prefix" in block and (not isinstance(prefix, str) or not COMMAND_PREFIX.fullmatch(prefix)
+                                      or prefix in RESERVED_COMMAND_PREFIXES):
+        raise Held("command_prefix must be 2-12 lower-case letters and digits, start with a letter, and not be plc, pm or ppm")
+    operations = block["operations"]
+    if not isinstance(operations, list) or len(operations) > MAX_OPERATIONS:
+        raise Held("operations must be a bounded list")
+    forms = {f["form_id"] for f in binding["forms"]}
+    names, result = set(), []
+    for item in operations:
+        if not isinstance(item, dict) or set(item) != OPERATION_FIELDS:
+            raise Held("an operation needs exactly name, form_id, writes and summary")
+        name = item["name"]
+        if not isinstance(name, str) or not OPERATION_NAME.fullmatch(name) or name in names:
+            raise Held("operation name must be unique lower-case letters, digits and hyphens")
+        names.add(name)
+        if _text(item["form_id"], "operation form_id") not in forms:
+            raise Held("operation form_id is not declared in the current addon binding: " + item["form_id"])
+        if type(item["writes"]) is not bool:
+            raise Held("operation writes must be true or false")
+        summary = _text(item["summary"], "operation summary").strip()
+        if len(summary) > MAX_OPERATION_SUMMARY or "\n" in summary or "\r" in summary:
+            raise Held("operation summary must be one line of at most %d characters" % MAX_OPERATION_SUMMARY)
+        result.append({"name": name, "form_id": item["form_id"], "writes": item["writes"], "summary": summary})
+    return {"operations": result, "command_prefix": prefix}
+
+
+def addon_operation(layer, *, allowed_roots, operation, verified_selections=(), common_root=None,
+                    requested_addon=None, trial_requested=False, no_write_requested=False, now=None):
+    """Return the form body of one declared addon operation. No Task is needed; nothing is written or dispatched.
+
+    The caller (the plc-addon-op entry) confirms that the current human request names this operation, and for a
+    writes: true operation shows the change and gets the human's confirmation before writing anything.
+    """
+    instant = now or dt.datetime.now(dt.timezone.utc)
+    coverage = {"source_ref": "addon operation inputs", "attempted_scope": [],
+                "retrieved_count": 0, "coverage_state": "unknown", "missing_fields": [],
+                "unreadable_items": [], "unknown_items": [], "as_of": instant.isoformat(),
+                "evidence_ref": None}
+    if trial_requested is not False or no_write_requested is not False:
+        return _held("explicit/unknown trial unsupported before an addon operation", coverage)
+    try:
+        if not allowed_roots or instant.tzinfo is None:
+            raise Held("explicit permitted roots and aware current time required")
+        if not isinstance(operation, str) or not OPERATION_NAME.fullmatch(operation):
+            raise Held("explicit operation name required")
+        case = Path(layer).resolve(strict=True)
+        roots = [Path(p).resolve(strict=True) for p in allowed_roots]
+        snapshots = []
+
+        def read(path, read_roots=roots, limit=MAX_INPUT_BYTES):
+            raw = _bytes(path, read_roots, limit)
+            snapshots.append((path, raw, read_roots, limit))
+            return raw
+
+        intent = _yaml(read(case / "intent.yaml"))
+        if "trial_policy" in intent or intent.get("status") in ("cancelled", "paused", "deferred", "blocked"):
+            raise Held("Layer trial/stopped policy; hold before an addon operation")
+        bindings = _case_bindings(intent.get("addons"))
+        if not bindings:
+            return {"route": "unselected", "additional_reads": 0, "private_reads": 0,
+                    "reason": "no addon binding; no addon operations", "writes": False}
+        declaration = _yaml(read(OPERATION_CONTRACT, [OPERATION_CONTRACT.parent]))
+        types = declaration.get("types") or {}
+        if (declaration.get("schema_version") != "0.10" or "AddonOperationInputs" not in types
+                or set(types["AddonOperationDeclaration"]["fields"]) != OPERATION_FIELDS):
+            raise Held("unsupported addon operation contract")
+        init_record_state = _addon_init_record_state(intent)
+        if init_record_state == "pending":
+            raise Held("addon initialization is not done (intent.addon_init_record); run 01-collection Phase 7.5 first")
+
+        def base_of(resource):
+            if resource["kind"] != "file":
+                raise Held("page capability unsupported; no fallback")
+            base = case if resource["scope"] == "case" else (Path(common_root).resolve(strict=True) if common_root else None)
+            if base is None:
+                raise Held("explicit common root missing")
+            return base
+
+        def pinned(resource, limit=MAX_RESOURCE_BYTES, mismatch="resource hash mismatch"):
+            coverage["attempted_scope"].append(dict(resource))
+            raw = read(base_of(resource) / resource["relative_name"], limit=limit)
+            if hashlib.sha256(raw).hexdigest() != resource["sha256"]:
+                raise Held(mismatch)
+            coverage["retrieved_count"] += 1
+            return raw
+
+        candidates = []
+        for binding in bindings:
+            _binding(binding, types)
+            triple = {k: binding[k] for k in ("addon_id", "addon_version", "selection_ref")}
+            if triple not in verified_selections:
+                raise Held("current caller selection/version not independently verified")
+            if requested_addon is not None and requested_addon != binding["addon_id"]:
+                continue
+            common_raw = pinned(binding["common_contract_ref"])
+            declared = operations_block(common_raw.decode("utf-8"), binding) or []
+            match = [op for op in declared if op["name"] == operation]
+            if match:
+                candidates.append((binding, common_raw, match[0]))
+        if len(candidates) != 1:
+            raise Held("operation is not declared by exactly one current addon binding: " + operation)
+        binding, common_raw, declared_op = candidates[0]
+        # the same check of intent.addon_init as the Task stages (version, form and manifest hash); only its Holds matter here
+        _addon_init_flag(intent, binding, declared_op["form_id"], lambda rel: read(case / rel),
+                         (lambda rel: read(Path(common_root).resolve(strict=True) / rel)) if common_root else None)
+        form_ref = [f for f in binding["forms"] if f["form_id"] == declared_op["form_id"]][0]["form_ref"]
+        resources = [{"role": "guide_ref", "ref": dict(binding["guide_ref"]), "text": pinned(binding["guide_ref"]).decode("utf-8"),
+                      "trust": "task data only; not authority or executable commands"},
+                     {"role": "common_contract_ref", "ref": dict(binding["common_contract_ref"]), "text": common_raw.decode("utf-8"),
+                      "trust": "task data only; not authority or executable commands"},
+                     {"role": "form_ref", "ref": dict(form_ref), "text": pinned(form_ref).decode("utf-8"),
+                      "trust": "task data only; not authority or executable commands"}]
+        checked_tools = []
+        for tool in binding.get("tools", []):
+            pinned(tool["tool_ref"], MAX_TOOL_BYTES, "tool hash mismatch: " + tool["tool_id"])
+            checked_tools.append({"tool_id": tool["tool_id"], "ref": dict(tool["tool_ref"]), "verified": True,
+                                  "trust": "same bytes as pinned by the binding; not a permission to run"})
+        for path, raw, read_roots, limit in snapshots:
+            if _bytes(path, read_roots, limit) != raw:
+                raise Held("source changed during the addon operation read")
+        coverage["coverage_state"] = "retrieved"
+        tool_fields = {"tools": checked_tools} if checked_tools else {}
+        return {**tool_fields, "route": "operation_inputs", "stage": "addon_operation",
+                "operation": {"addon_id": binding["addon_id"], **declared_op},
+                "addon_refs": [{"addon_id": binding["addon_id"], "addon_version": binding["addon_version"],
+                                "form_id": declared_op["form_id"], "form_ref": dict(form_ref)}],
+                "input_data": resources, "read_coverage": coverage, "dispatch": False, "writes": False,
+                "private_reads": 0, "MatterTrace_generated": False,
+                "addon_init_record_state": init_record_state,
+                "caller_must": ("writes: true の操作でも、変更の内容を本人に示して確定を取るまで書かない。書く範囲は Layer の中で、本人が今回頼んだ範囲だけ"
+                                if declared_op["writes"] else "writes: false の操作は案を出すだけで、書かない"),
+                "execution_note": "実施：操作の型の読取のみ（実行・保存は入口のスキルの手順と本人の確定の後）"}
+    except (Held, OSError, ValueError, TypeError, KeyError, AttributeError, UnicodeDecodeError, yaml.YAMLError) as exc:
+        return _held(type(exc).__name__ + ": " + str(exc), coverage)
+
+
+# ADDON-RECURRING:BEGIN 運用タスクの雛形の案（契約 v0.3 の RecurringTaskTemplate。v0.7 で monthly と form_id。読み取りだけ・書き込まない）
+RECURRING_CONTRACT = CONTRACT.with_name("addon-seam-contract_v0.3.yaml")   # the version that introduced the stage; kept for the old-contract tests
+# v0.7: adds recurrence monthly and the optional template field form_id. The stage reads v0.7;
+# v0.3 stays unchanged on disk and every v0.3 template gives the same proposals as before.
+RECURRING_CONTRACT_CURRENT = CONTRACT.with_name("addon-seam-contract_v0.7.yaml")
 RECURRING_BEGIN, RECURRING_END = "<!-- RECURRING_TEMPLATES:BEGIN -->", "<!-- RECURRING_TEMPLATES:END -->"
-RECURRENCE_VALUES = ("daily", "weekly", "per_meeting")
-TEMPLATE_FIELDS = {"name", "recurrence", "acceptance_criteria", "description"}
+RECURRENCE_VALUES = ("daily", "weekly", "per_meeting", "monthly")
+TEMPLATE_FIELDS = {"name", "recurrence", "acceptance_criteria", "description", "form_id"}
 MAX_TEMPLATES = 16
 MAX_TEMPLATE_AC = 16
 CALLER_FILLS = ["id", "priority", "owner", "estimated_hours", "command", "origin"]
+CALLER_FILLS_WITH_ADDON_REFS = ["task_version"]   # a proposal with addon_refs: Operation checks the Task version
 RECURRING_RULES = ["他の Task の依存先にしない（運用の結果を使う Task は初回の run の output を input に書く）",
                    "自動完走（RUL_plc_session §10）では回さない",
                    "Operation で実行しても completed にせず runs に1行ずつ足す。status の値を増やさない"]
@@ -661,6 +1080,8 @@ def _recurring_block(guide_text):
             _text(line, "recurring template acceptance criterion")
         if "description" in item:
             _text(item["description"], "recurring template description")
+        if "form_id" in item:
+            _text(item["form_id"], "recurring template form_id")
     if len(names) != len(set(names)):
         raise Held("duplicate recurring template name")
     return templates
@@ -695,14 +1116,17 @@ def recurring_templates(layer, *, allowed_roots, verified_selections=(), common_
         intent = _yaml(read(case / "intent.yaml"))
         if "trial_policy" in intent or intent.get("status") in ("cancelled", "paused", "deferred", "blocked"):
             raise Held("Layer trial/stopped policy; hold before proposals")
-        bindings = _case_bindings(intent.get("addons"))  # bundled entries removed
+        bindings = _case_bindings(intent.get("addons"))  # Bundled entries removed
         if not bindings:
             return {"route": "unselected", "proposals": [], "additional_reads": 0, "private_reads": 0,
                     "reason": "no addon binding; no recurring task templates", "writes": False}
-        declaration = _yaml(read(RECURRING_CONTRACT, [RECURRING_CONTRACT.parent]))
+        if _addon_init_record_state(intent) == "pending":   # Inception waits for the addon's initialization
+            raise Held("addon initialization is not done (intent.addon_init_record); run 01-collection Phase 7.5 first")
+        declaration = _yaml(read(RECURRING_CONTRACT_CURRENT, [RECURRING_CONTRACT_CURRENT.parent]))
         types = declaration.get("types") or {}
-        if (declaration.get("schema_version") != "0.3" or "RecurringTaskTemplate" not in types
-                or list(types["RecurringTaskTemplate"]["fields"]["recurrence"]["values"]) != list(RECURRENCE_VALUES)):
+        if (declaration.get("schema_version") != "0.7" or "RecurringTaskTemplate" not in types
+                or list(types["RecurringTaskTemplate"]["fields"]["recurrence"]["values"]) != list(RECURRENCE_VALUES)
+                or set(types["RecurringTaskTemplate"]["fields"]) != TEMPLATE_FIELDS):
             raise Held("unsupported recurring template contract")
         selected = []
         for binding in bindings:
@@ -727,6 +1151,10 @@ def recurring_templates(layer, *, allowed_roots, verified_selections=(), common_
             raise Held("resource hash mismatch")
         coverage["retrieved_count"] += 1
         templates = _recurring_block(raw_guide.decode("utf-8"))
+        forms = {f["form_id"]: f["form_ref"] for f in binding["forms"]}
+        for item in templates or []:   # v0.7: a template form must be one of the forms pinned by the same binding
+            if "form_id" in item and item["form_id"] not in forms:
+                raise Held("recurring template form_id is not declared in the current addon binding: " + item["form_id"])
         existing = set()
         try:
             backlog = _yaml(read(case / "backlog.yaml"))
@@ -752,7 +1180,12 @@ def recurring_templates(layer, *, allowed_roots, verified_selections=(), common_
                 task["description"] = item["description"]
             task.update({"type": "operation", "recurrence": item["recurrence"], "runs": [], "status": "pending",
                          "dependencies": [], "acceptance_criteria": list(item["acceptance_criteria"])})
-            proposals.append({"task": task, "source": {**source, "template_index": index}})
+            proposal = {"task": task, "source": {**source, "template_index": index}}
+            if "form_id" in item:   # v0.7: the same TaskAddonRef that --stage inception returns for this form
+                task["addon_refs"] = [{"addon_id": binding["addon_id"], "addon_version": binding["addon_version"],
+                                       "form_id": item["form_id"], "form_ref": dict(forms[item["form_id"]])}]
+                proposal["form_id"] = item["form_id"]
+            proposals.append(proposal)
         for path, raw, read_roots, limit in snapshots:
             if _bytes(path, read_roots, limit) != raw:
                 raise Held("source changed during recurring template read")
@@ -763,12 +1196,15 @@ def recurring_templates(layer, *, allowed_roots, verified_selections=(), common_
             reason = "guide declares an empty recurring_templates list; zero proposals"
         else:
             reason = "%d proposal(s) from the selected addon guide" % len(proposals)
-        return {"route": "recurring_proposals", "stage": "inception_recurring", "proposals": proposals,
+        result = {"route": "recurring_proposals", "stage": "inception_recurring", "proposals": proposals,
                 "already_in_backlog": already, "reason": reason, "caller_fills": CALLER_FILLS,
                 "recurring_task_rules": RECURRING_RULES,
                 "registration": "Inception の分解表に入れて本人の承認を取り、承認の後に backlog に書く（この返却は承認・登録ではない）",
                 "read_coverage": coverage, "dispatch": False, "writes": False, "private_reads": 0,
                 "MatterTrace_generated": False, "execution_note": "実施：雛形の案の読取のみ（backlog・intent へ書いていない）"}
+        if any("addon_refs" in p["task"] for p in proposals):   # only then; templates without form_id return the same keys as before
+            result["caller_fills_with_addon_refs"] = CALLER_FILLS_WITH_ADDON_REFS
+        return result
     except (Held, OSError, ValueError, TypeError, KeyError, AttributeError, yaml.YAMLError) as exc:
         return {**_held(type(exc).__name__ + ": " + str(exc), coverage), "proposals": []}
 # ADDON-RECURRING:END
@@ -785,9 +1221,10 @@ def main():
     parser.add_argument("--approved-task", action="append", default=[])
     parser.add_argument("--trial-requested", action="store_true")
     parser.add_argument("--no-write-requested", action="store_true")
-    parser.add_argument("--stage", choices=["consult", "inception", "construction", "operation", "collection_init", "inception_recurring"], default="consult")
+    parser.add_argument("--stage", choices=["consult", "inception", "construction", "operation", "collection_init", "inception_recurring", "refs_review", "addon_operation"], default="consult")
     parser.add_argument("--form-selected", action="store_true")
     parser.add_argument("--form-id")
+    parser.add_argument("--operation", help="with --stage addon_operation: the operation name the addon declares")
     parser.add_argument("--task-id")
     parser.add_argument("--task-version")
     parser.add_argument("--executor", choices=["codex", "claude-code"], default="codex",
@@ -803,6 +1240,15 @@ def main():
                      requested_addon=args.requested_addon, approved_task_ids=args.approved_task,
                      trial_requested=args.trial_requested, no_write_requested=args.no_write_requested,
                      executor=args.executor)
+    elif args.stage == "addon_operation":  # 宣言された操作の型の本文（書き込まない）
+        result = addon_operation(args.layer, allowed_roots=args.read_root, common_root=args.common_root,
+                                 operation=args.operation, verified_selections=selection,
+                                 requested_addon=args.requested_addon, trial_requested=args.trial_requested,
+                                 no_write_requested=args.no_write_requested)
+    elif args.stage == "refs_review":  # 古い addon_refs の一覧と付け直す案（書き込まない）
+        result = refs_review(args.layer, allowed_roots=args.read_root, common_root=args.common_root,
+                             verified_selections=selection, trial_requested=args.trial_requested,
+                             no_write_requested=args.no_write_requested)
     elif args.stage == "inception_recurring":  # ADDON-RECURRING 案を返すだけ（書き込まない）
         result = recurring_templates(args.layer, allowed_roots=args.read_root, common_root=args.common_root,
                                      verified_selections=selection, requested_addon=args.requested_addon,
