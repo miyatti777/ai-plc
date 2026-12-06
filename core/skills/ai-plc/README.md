@@ -87,6 +87,7 @@ LLM Wiki方式（Karpathy Second Brain系）の構造化知識ベース。規約
 | `/plc-lifecycle` | Project の中止（cancelled）と再計画後の再開（RUL_plc_system §21） |
 | `/plc-auto` | 対象 Layer の自動完走の開始・状態確認・停止（RUL_plc_session §10） |
 | `/plc-model-routing` | タスクに合う担当モデルと Advisor 相談の選択（明示依頼か `model_routing` 指定時） |
+| `/plc-addon-op` | 持ち込みのアドオンが宣言した操作を呼ぶ入口（操作の一覧・1つの操作の実行・操作ごとのコマンドの作成。持ち込みのアドオンのある Layer だけ） |
 
 ## 正本
 

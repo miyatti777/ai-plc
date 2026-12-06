@@ -151,10 +151,18 @@ intent.yamlのsync_targetsを設定する: ユーザー指定の同期先があ�
 
 選んだ方式の参照先（「選択した方式だけ読む」の3つ）が**初期化が要る**とする宣言を、この Layer の intent・アドオンの manifest・同梱のアドオンは目録の `init`（記録先 `record`。aipm は `mode_init`）から見つけたときだけ行う。宣言が無ければ何も出さず、Phase 7 で終わる（モード名はこの SKILL に書かず、何を作るかは各参照先が決める）。
 
-1. 宣言を見つけたら intent に `mode_init: {state: pending}` を書く（Phase 7 の確認表示と同時でよい）
+1. 宣言を見つけたら intent に `mode_init: {state: pending}` を書く（Phase 7 の確認表示と同時でよい。持ち込みのアドオンの宣言〔`addon_init`〕の記録は `mode_init` ではなく、下の「持ち込みのアドオンの初期化の記録」の欄に書く。手順3も同じ）
 2. Phase 7 の OK の後、作るもの（パスと中身の概要）を示して**別の OK** を待つ（§9.1。自動完走中は §10 の書き込み範囲に当たれば⭐で進め、当たらなければ保留）
 3. OK の後に参照先の手順で初期化を実行し、intent に `mode_init: {state: done, done_at: <ISO 日時>, outputs: [{path, sha256}]}` を書く。既にあるもの（既存の Project など）は上書きしない
 4. 失敗・保留なら `state: pending` のまま理由を1行残し、Inception・Operation へ進めない（02-inception と 04-operation が Hold する）。pending の間は Phase 7 の自動完走の /goal を出さない
+
+**持ち込みのアドオンの初期化の記録（`addon_init` の宣言があるとき）:** 持ち込みのアドオンの初期化は、手順1〜4の `mode_init` ではなく `addon_init_record: {addon_id, addon_version, form_id, state, done_at, form_sha256, tools_sha256, outputs: [{path, sha256}]}`（addon_id・addon_version・form_id は `addon_init` と同じ値。form_sha256・tools_sha256 は、実行した初期化の型と道具の hash で、`--stage collection_init` の返却の `init_record_pins` の値をそのまま写す。path は Layer から見たパス）に書く。`mode_init` は同梱の方式の初期化だけに使う。同梱の方式にも初期化があれば、同じ Layer に2つの記録が並ぶ。`addon_init_record` の無い既存の Layer（持ち込みの初期化を `mode_init` に書いたもの）は今までどおり扱い、書き換えない。
+- **手順1:** 宣言のある方を `state: pending` で書く（方式は `mode_init`、持ち込みは `addon_init_record`）。既に done の記録は pending に戻さない（Re-Collection でも同じ）
+- **手順2:** 作るものを示す前に、初期化の型を読む: `python3 -B .claude/skills/ai-plc/scripts/plc_addon.py --stage collection_init --layer <Layer> --read-root <Layer> --form-selected --form-id <addon_init の form_id> --selection '{"addon_id": "…", "addon_version": "…", "selection_ref": "…"}'`（selection は intent.addons のその件の3つの値。共通の置き場のアドオンは `--read-root <root> --common-root <root>` も付ける。記録が pending の間もこの段は読める）。方式と持ち込みの2つがあれば、作るものを一緒に示して別の OK を1回で取ってよい
+- **手順3:** **方式を先に、持ち込みを後に**行う。方式の初期化を済ませて `mode_init` を done にしてから、初期化の型の本文に従って担当の AI が実行し（helper は本文を返すだけで、作らない）、作ったファイルの sha256 を取って `addon_init_record` を done にする（`form_sha256`・`tools_sha256` に、手順2の返却の `init_record_pins` の値を書く）。既にあるファイルは上書きしない
+- **持ち込みの出力の置き場:** 同梱の方式の箱（`Sheets/`、古い形は `Documents/aipm_project/`）の外に置く。箱の中に足すと、同梱の方式の道具が箱を「初期化の直後」と見なせなくなり（aipm の一括生成が止まる）、箱を移す操作では `addon_init_record.outputs` のパスが直らない。初期化の型が箱の中を指しているときは、実行の前にその影響を本人に示して確かめる
+- **止める条件:** どちらかの記録が pending のままなら手順4と同じ（Inception・Operation は Hold。pending の間は自動完走の /goal を出さない）。アドオンを改版して binding を作り直しても、初期化の型と道具が変わっていなければ、done の記録はそのまま使える（記録の `form_sha256`・`tools_sha256` が今の binding と同じなら、addon_version が違っても通る。記録は書き換えない）。案内・共通の約束の変更は照らされないので、その変更が初期化で作るものに影響するときは、やり直すかを本人に確かめる。初期化の型か道具が変わった・型が替わった・`form_sha256` の無い記録のときは、記録と食い違って初期化の型を読む段も Hold になるので、新しい addon_id・addon_version・form_id で `state: pending` の記録を作り直してから手順2へ進む（同じ版の done を pending に戻すことはしない）
+- **操作ごとのコマンド（任意）:** アドオンが操作の宣言に `command_prefix` を書いているとき（判定関数の返却の `case_addons[].command_prefix`）は、初期化の後に「`/plc-addon-op --commands` で、操作ごとのコマンドを作れる」と1行案内する（ここでは作らない。作るのは plc-addon-op の手順で、本人の確定の後）
 
 **YamlViewer（任意）:** `tools/YamlViewer/server.py`（公開版では `experimental/yaml-viewer` を手でコピーしたもの）があり、`tools/YamlViewer/VERSION` が 0.2.0-alpha 以降で、手順3の初期化の後に参照先が作った箱（`Sheets/` など）があれば、`http://127.0.0.1:8772/?layer=<scope_id>` を開く。開く前に `curl -s --max-time 2 "http://127.0.0.1:8772/api/find?layer=<scope_id>"` が `"ok": true` を返すことを確かめる（応答が無ければ `python3 tools/YamlViewer/server.py --no-browser` をバックグラウンドで起動し、1秒おきに3回まで同じ curl を試す。Claude Code デスクトップで `.claude/launch.json` に `yaml-viewer` があればそのプレビューで起動する）。本人が「開かないで」と言ったとき・サブエージェントとして実行中は開かない。開いたら、初期化の結果を伝える応答に URL を1行添える。ツールが無いとき・版が古いとき・初期化が失敗したとき・保留のとき・起動や表示ができないとき（ポート 8772 が使用中、`"ok": true` が返らない＝前の版のサーバが動いている・Layer が見つからない・同じ scope_id の Layer が複数ある〔0.3.0-alpha 以降は候補が返る〕、など）は何もせずに続ける（止めない。動いているサーバは止めない）。
 

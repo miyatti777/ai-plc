@@ -62,6 +62,7 @@ RUL_plc_system（本ファイル）→ 全SKL_plc_* が参照。補助ルール:
 
 - **`ppm-` と `pm-` は1文字違い。** `ppm-`＝ポートフォリオ層（案件をまたいで全体を見る・振る）、`pm-`＝ワークパッケージ層（1つの案件の AIPM の箱の中を操作する）。外に出すときは「AI-PLC の PPM スキル」と書く（単独の「AI-PPM」と書かない）。日本語の説明では初出で「プロジェクトポートフォリオマネジメント（PPM）」と書き、プロダクト・ポートフォリオ・マネジメントと区別する
 - 現行のポートフォリオ層（公開版に入っているもの）: 案件をまたいで見る7つ — ppm-audit（点検。スクリプトは実験版）/ ppm-registry / ppm-someday / ppm-viewer / ppm-pmo（複数案件の PMO）/ ppm-scan（外から案件の候補を集める）/ ppm-collection（依頼に似た既存の案件を照らす）。任意で使える日次の入口 — ppm（入口・振り分け）/ ppm-plan（翌日の WillDo）/ ppm-status（状況確認）/ ppm-todo（TODO の一覧の見直し）/ ppm-capture（差し込み）/ ppm-update（完了の反映）/ ppm-close（終業）/ ppm-inflight（進行中の候補の洗い出し）。日次の入口は TODO の一覧（既定は `todo/todo.md`）と日付フォルダの WillDo・日記を使い、置き場と見出しは `.ai-plc/config.yaml` の `ppm:` で替えられる。使わなくても Stage の動きは変わらず、別の TODO 管理を使う人は今までどおりそちらで扱う。現行のユーティリティ（論理名は `SKL_plc_<機能>`。例: SKL_plc_brief）: plc-lifecycle（Project中止/再開・§21） / plc-consult / plc-brief / plc-decision / plc-next / plc-backfill / plc-auto / plc-model-routing / plc-db-sync（旧 `ai-plc-db-sync`。Cowork プラグイン版は作り直しまで旧名で残る）。現行のワークパッケージ層: pm-init / pm-persona / pm-story / pm-issue / pm-hypothesis / pm-todo / pm-today / pm-suggest
+- 持ち込みのアドオンが宣言した操作の入口: plc-addon-op（ユーティリティの1つ。論理名 SKL_plc_addon_op。この入口が宣言を読んで動く。接頭辞を宣言したアドオンは、操作ごとの `/<接頭辞>-<操作>` のコマンドも作れる。作り方は plc-addon-op の SKILL）
 - **旧名は残さない:** v2.0.0 で改名したスキル（ポートフォリオ層の4つ・plc-lifecycle・pm-suggest）の旧名は使わない。新旧の読み替えは CHANGELOG の v2.0.0 の表にある
 - **語の書き分け**（層／Layer／tier、プロジェクト層／案件／業務プロジェクト、プログラム、WBS の行、Stock、PPM）と**日本語の呼び名の対応表**は `.claude/skills/ai-plc/references/three-tiers.md` §4・§5 が正本。新しく書くものから従い、過去の記録は一括で書き換えない
 
@@ -235,5 +236,5 @@ Project Registry の状態は `planned / active / paused / completed / cancelled
 公開版には本人専用情報の store は無い。本人のプロフィール・好み・価値観・期間限定の状況を、共有の Context・wiki・native memory・リポジトリへ写さない。
 
 ---
-**作成日:** 2026-04-07 ｜ **更新日:** 2026-11-26 ｜ **ステータス:** Active
-**バージョン:** 3.2（§6 のポートフォリオ層に任意で使える日次の入口〔ppm・ppm-plan・ppm-status・ppm-todo・ppm-capture・ppm-update・ppm-close・ppm-inflight〕を足し、§7・§8 の TODO 管理の書き方を合わせた）／3.1（§3 に3層の項目と three-tiers.md への参照、§6 の呼び出し名を層ごとに〔ppm- / 0N-・plc- / pm-〕・旧名の読み替え、§7 の正本を Layer に、§21 の入口を plc-lifecycle に）／3.0（軽量化: 10/1 版（v2.9）を土台に §21 を要点へ、§22・§3 の細則を references / 各スキルへ移した。以前の版履歴は git）
+**作成日:** 2026-04-07 ｜ **更新日:** 2026-12-06 ｜ **ステータス:** Active
+**バージョン:** 3.3（§6 のユーティリティの一覧に plc-addon-op を足した）／3.2（§6 のポートフォリオ層に任意で使える日次の入口〔ppm・ppm-plan・ppm-status・ppm-todo・ppm-capture・ppm-update・ppm-close・ppm-inflight〕を足し、§7・§8 の TODO 管理の書き方を合わせた）／3.1（§3 に3層の項目と three-tiers.md への参照、§6 の呼び出し名を層ごとに〔ppm- / 0N-・plc- / pm-〕・旧名の読み替え、§7 の正本を Layer に、§21 の入口を plc-lifecycle に）／3.0（軽量化: 10/1 版（v2.9）を土台に §21 を要点へ、§22・§3 の細則を references / 各スキルへ移した。以前の版履歴は git）
