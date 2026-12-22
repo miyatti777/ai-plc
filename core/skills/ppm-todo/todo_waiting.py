@@ -14,10 +14,14 @@
   （正は Layer の intent の status。Layer が見つからないときだけ Registry の projects の写しを使う）
 - past（日付がどれも過ぎた）: 行の中の日付（M/D。年が無ければ今日から前後半年の内に入る年とみなす）がどれも今日より前
 - unknown（判断できない）: 上のどちらでもない（日付が無い・「来週」など）。本人に聞く
+  AI が出した質問の行（waiting_question.py が書く「（1/20 22:50 から答え待ち）」で終わる行）は、日付が過ぎても
+  past にせず unknown にする（答えがまだかもしれないため）。--json では asked に質問した日が入る
 
 書き換えの約束:
 - 待ちの節の `- ` の1行1件の形と見出しを保つ。承認していない行・ほかの節は1文字も変えない
-- 承認ファイルの todo_sha256 が今のファイルと違えば止まる（案を出した後に一覧が変わったら、案を出し直す）
+- 承認ファイルの todo_sha256 が今のファイルと違えば止まる（案を出した後に一覧が変わったら、案を出し直す。
+  AI の質問の行が増えた・消えただけなら止まらない）
+- 書くときは waiting_question.py と同じロックを使い、同時に書かれても行を失わない
 - 保存の直前にもう一度読み、変わっていれば止まる。保存した後に読み戻して確かめる
 - 元のファイルの権限（例 0600）を保つ。一覧がシンボリックリンクなら、リンクは残してリンク先の実体を書き換える。
   ただしリンク先がリポジトリの外なら書かずに止まる（TODO の一覧はリポジトリの中の実体に置く。外の実体には書かない）
@@ -29,6 +33,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import importlib.util
 import json
@@ -37,6 +42,7 @@ import re
 import sqlite3
 import stat
 import sys
+import time
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -49,6 +55,12 @@ DATE_RE = re.compile(r"(?<![\d/])(\d{1,2})/(\d{1,2})(?![\d/]|\s*(?:件|個|枚)(
                      r"(?:[〜~～](?:(\d{1,2})/)?(\d{1,2})(?![\d/:]))?")
 LINE_BREAKS = ("\r", "\n", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", " ", " ")
 RELATIVE = ("来週", "今週", "明日", "あした", "今日", "近日", "後日")
+# AI が出した質問の行（waiting_question.py が書く）。案件のある行は「名前（案件の ID）：質問（…）」、無い行は「名前：質問（…）」
+_SINCE = r"（(?P<since>(?P<month>\d{1,2})/(?P<day>\d{1,2}) \d{1,2}:\d{2}) から答え待ち）$"
+ASKED_RE = re.compile(_SINCE)
+QUESTION_RES = (re.compile(r"^(?P<name>.+?)（(?P<scope>[^（）\s]+)）：(?P<question>.+)" + _SINCE),
+                re.compile(r"^(?P<name>.+?)：(?P<question>.+)" + _SINCE))
+LOCK_SECONDS = 10
 SCOPE_MIN_LEN = 3  # これより短い ID は、行の中の別の語に当たりやすいので照らさない
 
 
@@ -72,6 +84,18 @@ def load_sibling(skill: str, filename: str, modname: str):
     raise ImportError(f"{skill}/{filename} が見つかりません")
 
 
+def shared_root(root: Path) -> Path:
+    """TODO の一覧を置くリポジトリ。設定（id_allocation.mode）で本体の DB を共有する worktree の中なら本体、
+    それ以外は渡されたリポジトリ（既定の設定ではいつもこちら）。"""
+    try:
+        paths = load_sibling("ppm-todo", "inflight_programs.py", "ppm_inflight_programs")._paths_module(root)
+        if paths is not None and paths.resolve_db(root, env={}).source == "git-common-dir":
+            return paths.main_root(root) or root
+    except Exception:  # noqa: BLE001 — 場所を決める部品が使えなければ、渡されたリポジトリを使う
+        pass
+    return root
+
+
 def ppm_files():
     return load_sibling("ppm", "ppm_files.py", "ppm_files")
 
@@ -86,6 +110,12 @@ def sha256(text: str) -> str:
 
 def item_key(body: str) -> str:
     return hashlib.sha1(body.encode("utf-8")).hexdigest()[:8]
+
+
+def approval_sha(text: str, cfg: dict) -> str:
+    """承認ファイルと照らす値。AI の質問の行は承認を待つ間にも出入りするので、除いた全文で取る。"""
+    skip = {it["start"] for it in parse_waiting(text, cfg) if ASKED_RE.search(it["body"])}
+    return sha256("\n".join(l for i, l in enumerate(text.split("\n")) if i not in skip))
 
 
 # --- 待ちの節を読む ------------------------------------------------------------------
@@ -114,6 +144,18 @@ def parse_waiting(text: str, cfg: dict) -> list[dict]:
         crlf = start < len(lines) and lines[start].endswith("\r")
         out.append({"key": key, "body": e["text"], "start": start, "end": end, "crlf": crlf,
                     "lines": lines[start:end]})
+    return out
+
+
+def open_questions(text: str, cfg: dict) -> list[dict]:
+    """AI が出して答えを待っている質問（waiting_question.py が入れた行）。ファイルの順。
+    scope は案件の ID（案件の無い会話の質問では None）、since は「1/20 22:50」の形。"""
+    out = []
+    for it in parse_waiting(text, cfg):
+        m = next(filter(None, (p.match(it["body"]) for p in QUESTION_RES)), None)
+        if m:
+            out.append({"key": it["key"], "name": m["name"], "scope": m.groupdict().get("scope"),
+                        "question": m["question"], "since": m["since"]})
     return out
 
 
@@ -202,9 +244,14 @@ def classify(item: dict, today: date, known: dict) -> dict:
     scopes = scopes_in(body, known)
     dates = find_dates(body, today)
     relative = [w for w in RELATIVE if w in body]
+    m = ASKED_RE.search(body)
+    asked = _place(int(m["month"]), int(m["day"]), today) if m else None
     if scopes and all(known[s][0] in CLOSED for s in scopes):
         kind, action = "resolved", "delete"
         reason = "書かれている案件がもう閉じている（" + "、".join(f"{s} は {known[s][0]}（{known[s][1]}）" for s in scopes) + "）"
+    elif asked:
+        kind, action = "unknown", "ask"
+        reason = f"{asked.month}/{asked.day} に AI が出した質問で、答えが届いた記録が無い（その案件の会話で答えるか、もう要らなければ消す）"
     elif dates and not relative and max(dates) < today:
         kind, action = "past", "delete"
         reason = f"書かれている日付（{'・'.join(f'{d.month}/{d.day}' for d in dates)}）がどれも過ぎた"
@@ -217,13 +264,14 @@ def classify(item: dict, today: date, known: dict) -> dict:
         else:
             reason = "日付も、閉じた案件も書かれていない"
     return {"key": item["key"], "body": body, "kind": kind, "reason": reason, "action": action,
-            "dates": [d.isoformat() for d in dates], "scopes": scopes}
+            "dates": [d.isoformat() for d in dates], "scopes": scopes,
+            "asked": asked.isoformat() if asked else None}
 
 
 def review(text: str, cfg: dict, root: Path, today: date, db_path=None) -> dict:
     items = parse_waiting(text, cfg)
     known, ok = known_scopes(root, db_path, today) if items else ({}, True)
-    return {"todo_sha256": sha256(text), "today": today.isoformat(), "registry_ok": ok,
+    return {"todo_sha256": approval_sha(text, cfg), "today": today.isoformat(), "registry_ok": ok,
             "enabled": bool(cfg["todo"]["waiting_section"]), "section": cfg["todo"]["waiting_section"],
             "items": [classify(it, today, known) for it in items]}
 
@@ -251,7 +299,7 @@ def format_review(r: dict) -> str:
         lines.append("（Registry を読めなかったため、Layer の無い案件が閉じたかは確かめていない）")
     lines.append("")
     for n, it in enumerate(items, 1):
-        lines += [f"{n}. {_short(it['body'])}", f"   - {KIND_TEXT[it['kind']]}：{it['reason']}",
+        lines += [f"{n}. {it['body'] if it['asked'] else _short(it['body'])}", f"   - {KIND_TEXT[it['kind']]}：{it['reason']}",
                   f"   - 案：{ACTION_TEXT[it['action']]}（key {it['key']}）"]
     lines.append("")
     return "\n".join(lines)
@@ -284,7 +332,7 @@ def apply(text: str, approval, cfg: dict) -> tuple[str, list[str]]:
     if not cfg["todo"]["waiting_section"]:
         raise ApplyError("待ちの節は使わない設定になっている")
     approved = check_approval_shape(approval)
-    if approval["todo_sha256"] != sha256(text):
+    if approval["todo_sha256"] != approval_sha(text, cfg):
         raise ApplyError("TODO の一覧が案を出したときから変わっている。案を出し直す")
     if not _plain_newlines(text):
         raise ApplyError("TODO の一覧に \\n 以外の改行の文字がある。行の位置がずれるので書き換えない（手で直す）")
@@ -378,6 +426,26 @@ def write_target(path: Path, root: Path) -> Path:
     return real
 
 
+@contextlib.contextmanager
+def locked(path: Path, root: Path):
+    """TODO の一覧を書く道具どうしが同時に書かないためのロック。実体のフォルダに掛けるので、ロック用のファイルは残らない。"""
+    import fcntl  # 書くときだけ要る（無い OS でも、見直しとまとめは動く）
+    fd = os.open(write_target(path, root).parent, os.O_RDONLY)
+    try:
+        limit = time.monotonic() + LOCK_SECONDS
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() > limit:
+                    raise ApplyError("ほかの会話が TODO の一覧を書いている。少し待ってやり直す") from None
+                time.sleep(0.02)
+        yield
+    finally:
+        os.close(fd)  # 閉じるとロックも外れる
+
+
 def _write_atomic(path: Path, text: str, root: Path) -> Path:
     """実体と同じフォルダに一時ファイルを作り、元の権限を付けてから置き換える。置き換えた実体のパスを返す。"""
     real = write_target(path, root)
@@ -449,12 +517,13 @@ def main(argv=None) -> int:
             print("（予定を見せただけ。保存するには --write を付ける）")
             return 0
         try:
-            if _read(todo) != text:
-                print("[HOLD] 書き換えの途中で TODO の一覧が変わった。保存しない", file=sys.stderr)
-                return 2
-            _write_atomic(todo, new_text, root)
-            back = _read(todo)
-        except (ApplyError, OSError) as exc:
+            with locked(todo, root):
+                if _read(todo) != text:
+                    print("[HOLD] 書き換えの途中で TODO の一覧が変わった。保存しない", file=sys.stderr)
+                    return 2
+                _write_atomic(todo, new_text, root)
+                back = _read(todo)
+        except (ApplyError, OSError, ImportError) as exc:
             print(f"[HOLD] {exc}", file=sys.stderr)
             return 2
         if back != new_text:

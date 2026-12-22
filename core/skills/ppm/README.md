@@ -8,6 +8,7 @@
 | ファイル | 役割 |
 | --- | --- |
 | `ppm_files.py` | 設定（`.ai-plc/config.yaml` の `ppm:`）を読み、TODO の一覧・First・Daily・WillDo・日記を読む。読むだけで、ファイルは書かない |
+| `ppm_state.py`・`ppm_state_mcp.py` | 進行中の案件・答えを待っている質問・今日の計画を1つの JSON で返すコマンドと、それを読む MCP の口。読むだけ（[README_ppm_state.md](README_ppm_state.md)） |
 | `templates/todo_template.md` | 進行中の案件の一覧（1件1行） |
 | `templates/first_task_template.md` | その日の最重要の1件 |
 | `templates/daily_task_template.md` | 決まった日に繰り返すタスク |
@@ -91,6 +92,7 @@ ppm:
   - `YYYY-MM-DD: …` で始まる行は日付つきのメモ、それ以外の字下げした文もメモ
   - 空行では切れません。字下げの無い文・見出しで切れます
 - 待ちの節は1行1件の `- 〜`（字下げした続きの行は同じ件）
+  - 「（1/20 22:50 から答え待ち）」で終わる行は、AI が仕事を止めて出した質問です。質問を出した会話が `ppm-todo/waiting_question.py` で入れ、答えが届くと消します
 - 雑務の節は案件の行と同じ形。行の末尾の `:15` は見積の分
 - HTML コメントの中（行の頭から始まるもの）とコードブロックの中は読みません
 
@@ -163,4 +165,6 @@ CLI（どれも読むだけ）: `config`・`paths`・`todo`・`first`・`daily`�
 | `ppm-plan` | `ppm-status/owner_open_count.py` | 自分が関わる Task の件数の行が出ない |
 | `ppm-plan` | `aipm-guided/ops.py` | AIPM の箱の期限が迫った項目が候補に上がらない |
 | `ppm-todo` | `ppm-inflight/list_inflight.py` | Layer と TODO の一覧の差分が出ない |
+| `ppm-status` | `ppm-todo/waiting_question.py`・`todo_waiting.py` | 答えを待っている質問が出ない |
+| `ppm_state.py` | `ppm-inflight/`・`ppm-todo/`・`ppm-plan/scheduled_today.py` | 動かない |
 | `ppm-close` | `ppm-plan` | 翌日の WillDo を組めない |

@@ -296,7 +296,51 @@ class Registry:
         self.mode_reason = "／".join(dict.fromkeys([READONLY_MESSAGE, *reasons]))
         # 一覧は毎回 YAML を全部読む（Layer が多いと数秒）。HTTP からの一覧だけ短い間使い回し、同時の要求は1回の計算を待たせる
         self._list_lock = threading.Lock()
+        self._parts = {}  # 日次の入口の部品（パス → モジュール）
         self._list_cache = None  # (monotonic 時刻, DB の mtime, 結果)
+
+    # -------- 日次の入口（core の ppm-*）の部品。どれも読むだけで、無い配置・古い版ではその表示だけを出さない
+    def _skill_module(self, skill: str, filename: str, needs: tuple):
+        """導入先のスキルのフォルダ（.claude/skills・.cursor/skills）か、公開リポの checkout の core/skills にある部品"""
+        dirs = [self.root / ".claude" / "skills", self.root / ".cursor" / "skills", HERE.parents[1] / "core" / "skills"]
+        path = next((d / skill / filename for d in dirs if (d / skill / filename).is_file()), None)
+        if path is None:
+            return None
+        if path not in self._parts:
+            try:
+                self._parts[path] = _load("_rv_" + path.stem, path)
+            except Exception:  # noqa: BLE001  (古い版・壊れたファイル)
+                self._parts[path] = None
+        mod = self._parts[path]
+        return mod if mod is not None and all(hasattr(mod, n) for n in needs) else None
+
+    def tidy_of(self, cands, layer):
+        """片づける候補なら、その理由の材料（決まりは ppm-audit の tidy_candidates.py と共通）。ステータス点検が無い配置では None"""
+        if self.audit is _ReadonlyAudit:
+            return None
+        mod = self._skill_module("ppm-audit", "tidy_candidates.py", ("judge",))
+        try:
+            return mod.judge(cands, layer, date.today()) if mod else None
+        except Exception:  # noqa: BLE001  (1件の形が崩れていても、一覧は出す)
+            return None
+
+    def waiting(self):
+        """答えを待っている AI の質問。TODO の一覧だけを毎回読む（案件の一覧の使い回しの間も、答えた質問を残さない）。
+        部品か一覧が無い・待ちの節を使わない設定なら waiting は None、読めなければ waiting_error が True（0件と見分けるため）"""
+        none = {"waiting": None, "waiting_error": False}
+        mod = self._skill_module("ppm-todo", "todo_waiting.py", ("open_questions", "ppm_files", "shared_root"))
+        if mod is None:
+            return none
+        try:
+            pf = mod.ppm_files()
+            root = mod.shared_root(self.root)
+            cfg = pf.load_config(root, warn=lambda _msg: None)
+            path = pf.todo_path(root, cfg)
+            if not cfg["todo"]["waiting_section"] or not path.exists():
+                return none
+            return {"waiting": mod.open_questions(path.read_text(encoding="utf-8"), cfg), "waiting_error": False}
+        except (ImportError, OSError, ValueError):  # 設定の誤り（PpmConfigError）は ValueError の仲間
+            return {"waiting": None, "waiting_error": True}
 
     # -------- read
     def _ro(self):
@@ -534,7 +578,7 @@ class Registry:
                 "intent_status": layer.status_raw if layer else None,
                 "status_mismatch": self.audit is not _ReadonlyAudit and status_mismatch(layer, r["status"]),
                 "progress": self.progress(layer, reg_tasks.get(sid)),
-                "issues": len(cands.get(sid, [])),
+                "issues": len(cands.get(sid, [])), "tidy": self.tidy_of(cands.get(sid), layer),
                 "confidential": conf.check(sid) is not None,
                 "hash_id": self.audit.hash_id(sid),
                 "classification": self.classification_of(cls, sid),
@@ -607,6 +651,7 @@ class Registry:
             "writable": False,
             "readonly_reason": READONLY_MESSAGE,
             "viewer_mode": self.mode, "audit_available": self.audit is not _ReadonlyAudit, "audit_path": self.audit_rel,
+            "tidy": self.tidy_of(cands.get(sid), layer),
             "duplicate_folder": sid in self._dup_scopes(report),
             "confidential": conf.check(sid) is not None, "hash_id": self.audit.hash_id(sid),
             "classification": self.classification_of(cls, sid), "classification_available": cls["available"],
@@ -695,7 +740,7 @@ def make_handler(reg: Registry, token: str, port_ref: dict):
                 if path == "/api/health":  # 起動確認用（一覧の計算をしない）
                     return self._send(200, {"ok": True, "version": VERSION})
                 if path == "/api/projects":
-                    return self._send(200, reg.list_projects_cached())
+                    return self._send(200, dict(reg.list_projects_cached(), **reg.waiting()))
                 m = re.match(r"^/api/projects/([^/]+)$", path)
                 if m and ID_RE.match(m.group(1)):
                     return self._send(200, reg.project_detail(m.group(1)))

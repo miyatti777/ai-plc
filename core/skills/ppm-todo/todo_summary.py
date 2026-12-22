@@ -5,7 +5,7 @@
 
 並び: 期限が近いもの（上位5件・日付つき）→ 仕事の小区分ごと（設定 `ppm.todo.work_subgroups`、既定は主軸・支援課題。
 小区分が無い一覧では「仕事」1つ）→ 私生活の節（設定 `ppm.todo.private_sections`。題名だけ）→ 気になる点
-（期限を過ぎた行・一覧にあるのに案件が閉じた行・待ちの節で日付が過ぎたか解消した行と、本人に聞く行）。
+（期限を過ぎた行・一覧にあるのに案件が閉じた行・待ちの節で日付が過ぎたか解消した行と、答えを待っている AI の質問と、本人に聞く行）。
 期限は題名の日付（「（1/30 まで）」など）を使い、無ければ Layer の intent の deadline を使う。
 
 使い方（導入先のリポジトリのルートで）:
@@ -155,8 +155,10 @@ def format_summary(s: dict) -> str:
         notes.append(f"TODO の一覧にあるが、案件はもう閉じている：{i['title']}（外すかを決める）")
     if s["waiting_stale"]:
         notes.append(f"待ちの節に、日付が過ぎたか解消した行が {len(s['waiting_stale'])}件残っている")
-    if s["waiting_ask"]:
-        notes.append(f"待ちの節に、続いているか分からない行が {len(s['waiting_ask'])}件ある（あなたに聞く）")
+    notes += [f"AI の質問：{w['body']}" for w in s["waiting_ask"] if w["asked"]]
+    unclear = [w for w in s["waiting_ask"] if not w["asked"]]
+    if unclear:
+        notes.append(f"待ちの節に、続いているか分からない行が {len(unclear)}件ある（あなたに聞く）")
     if not s.get("registry_ok", True):
         notes.append("Registry を読めなかったため、Layer の無い案件が閉じたかは確かめていない")
     lines += [f"- {n}" for n in notes] if notes else ["- 特に無い"]

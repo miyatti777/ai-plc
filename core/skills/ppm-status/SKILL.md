@@ -20,16 +20,16 @@ description: ポートフォリオ層の状況確認。進行中の案件を TOD
 
 | 引数 | 見る範囲 |
 | --- | --- |
-| なし・`summary` | TODO の一覧の進行中＋今日の WillDo と緊急＋First Task（既定） |
+| なし・`summary` | 答えを待っている質問＋TODO の一覧の進行中＋今日の WillDo と緊急＋First Task（既定） |
 | `inflight` | TODO の一覧の進行中だけ |
 | `today` | 今日の WillDo と、今日の日記の緊急の未完了と、WillDo に無い予定タスクの未完了だけ |
-| `detail` | 既定の範囲に加え、進行中の仕事の各行の Layer の注記を開き、未完了の次の一手を1行ずつ（ID は出さない）。私生活の節の行の Layer は開かない（利用者がその案件を名指ししたときだけ開く） |
-| `Flow/` で始まる Layer のパス | その Layer の intent.yaml の status と、backlog.yaml の未完了の上位3件の名前だけ（SubLayer があれば status だけ） |
+| `detail` | 既定の範囲（答えを待っている質問を含む）に加え、進行中の仕事の各行の Layer の注記を開き、未完了の次の一手を1行ずつ（ID は出さない）。私生活の節の行の Layer は開かない（利用者がその案件を名指ししたときだけ開く） |
+| `Flow/` で始まる Layer のパス | その Layer の intent.yaml の status と、backlog.yaml の未完了の上位3件の名前だけ（SubLayer があれば status だけ）。その案件の答えを待っている質問があれば、それも |
 
 ### 手順
 
 1. `date +%Y-%m-%d` を単独で実行して基準日を決める
-2. TODO の一覧（既定は `todo/todo.md`。置き場と節の名前は設定 `.ai-plc/config.yaml` の `ppm:` で替えられる）の進行中の未完了の行と、雑務の節の未完了の件数を読む。待ちの節があれば件数を添える
+2. TODO の一覧（既定は `todo/todo.md`。置き場と節の名前は設定 `.ai-plc/config.yaml` の `ppm:` で替えられる）の進行中の未完了の行と、雑務の節の未完了の件数を読む。待ちの節があれば件数を添える。その中の、AI が仕事を止めて出した質問（あなたの答えを待っているもの）は件数に含めず、返す形のとおり最初に1件ずつ出す。0件なら欄ごと省く。私生活の案件の質問も、本人が答えるものなので名前と質問を出す。どの案件でも、行に付いている ID と key は出さない
    - TODO の一覧が無ければ「TODO の一覧がまだありません」と書いて続ける。このスキルは作らない。同梱の雛形から作るには `/ppm-plan` か `/ppm-capture`（どちらも作る前に利用者に聞く）を案内する
 3. 基準日の WillDo（既定は `Flow/YYYYMM/YYYY-MM-DD/will_do.md`）を読み、5つの欄（First Task・差し込み・繰り越し・TODOから・Daily Task）の完了と未完了の数を出す。無ければ「まだ組んでいない（/ppm-plan）」と書いて続ける
    - 今日の日記（既定は `Flow/YYYYMM/YYYY-MM-DD/task_diary.md`）の「緊急」の未完了も、題名と件数を出す（`/ppm-capture` が今日に入れた差し込み。WillDo の件数には足さない）
@@ -37,13 +37,16 @@ description: ポートフォリオ層の状況確認。進行中の案件を TOD
 4. First Task（既定は `todo/first_task.md` の「⭐ 現在のFirst Task」の下の最初の未完了の行）を1行添える
 5. 自分が関わる未完了 Task の**件数**を添える（TODO の一覧の進行中の案件の backlog だけを数える。Task は列挙しない。スキップと出たら行を省く）
 6. 既定（summary）は、上を日本語で短く出す。Task の ID や SubLayer の名前を題名に出さない
-7. `detail` か Layer のパスのときだけ、注記の Layer の `intent.yaml`・`backlog.yaml` を読む。`detail` でも私生活の節の行の Layer は読まない（利用者が名指ししたときだけ）。TODO の一覧・WillDo には書かない
+7. `detail` か Layer のパスのときだけ、注記の Layer の `intent.yaml`・`backlog.yaml` を読む。`detail` でも私生活の節の行の Layer は読まない（利用者が名指ししたときだけ）。TODO の一覧・WillDo には書かない。Layer のパスを渡されたときの答え待ちの質問は、その案件の分だけ出す
 8. 差し込みに気づいたら `/ppm-capture` へ、完了の反映は `/ppm-update` へ案内するだけ。ファイルは書かない
 
 ### 返す形
 
 ```
 📋 状況（{基準日}）
+
+あなたの答えを待っている質問: q件（0件なら省く）
+- <案件の名前>：<質問>（<いつから>）
 
 ⭐ First: <First Task の1行。無ければ「未設定」>
 進行中（TODO の一覧）: N件
@@ -57,7 +60,7 @@ description: ポートフォリオ層の状況確認。進行中の案件を TOD
 次: <下の「次のアクション」>
 ```
 
-- 進行中の私生活の節（既定は「進行中の私生活」）の行は、題名だけにする（注記の Layer やメモを出さない）。道具も既定では私生活の行の Layer のパスと ID を出さない（`ppm_files.py todo` と `owner_open_count.py` の `--show-private` は、利用者が求めたときだけ付ける）
+- 進行中の私生活の節（既定は「進行中の私生活」）の行は、題名だけにする（注記の Layer やメモを出さない）。道具も既定では私生活の行の Layer のパスと ID を出さない（`waiting_question.py list` は ID も出すので、見せるときに外す。`ppm_files.py todo` と `owner_open_count.py` の `--show-private` は、利用者が求めたときだけ付ける）
 
 ## ストレージ操作（ファイル I/O）
 
@@ -65,6 +68,7 @@ description: ポートフォリオ層の状況確認。進行中の案件を TOD
 | --- | --- |
 | 置き場の一覧（あるかどうかも） | `python3 .claude/skills/ppm/ppm_files.py paths --date <基準日>` |
 | TODO の一覧 | `python3 .claude/skills/ppm/ppm_files.py todo`（中身まで要るときは `--json`） |
+| 答えを待っている質問 | `python3 .claude/skills/ppm-todo/waiting_question.py list`（「答えを待っている質問は無い」と出たら欄ごと省く。`[HOLD]` が出たら「質問の一覧を読めなかった」と1行書いて続ける） |
 | First Task | `python3 .claude/skills/ppm/ppm_files.py first` |
 | 今日の WillDo（件数つき） | `python3 .claude/skills/ppm/ppm_files.py willdo --date <基準日>` |
 | 今日の緊急・後から入った予定 | `python3 .claude/skills/ppm/ppm_files.py diary --date <基準日>` の `urgent` と `scheduled`（`done` が false の行。`scheduled` は WillDo の5つの欄の `title` と比べて、同じ題名の無い行だけ。日記が無ければどちらも無い） |

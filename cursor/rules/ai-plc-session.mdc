@@ -37,4 +37,11 @@ Every stage/task completion must include:
 2. **Position Header + Summary** — Scope / completed item / artifacts / status
 3. **Progress Dashboard** — Completed + next executable tasks only
 
+## Questions that block the work
+
+If the project uses a TODO list (default `todo/todo.md`), record a question just before you stop and wait for its answer, and remove it first when the answer arrives. The tool writes nothing when there is no list. What to record and how: `.cursor/skills/ai-plc/references/question-ui.md` (答え待ちを一覧に残す).
+
+- `python3 .cursor/skills/ppm-todo/waiting_question.py add --layer <Layer> "<one-sentence summary of the question>"`
+- `python3 .cursor/skills/ppm-todo/waiting_question.py done <key>`
+
 Auto-run mode (a /goal that points to RUL_plc_session §10) is Claude Code / Codex only; in Cursor, stop at every Mob Checkpoint as usual.

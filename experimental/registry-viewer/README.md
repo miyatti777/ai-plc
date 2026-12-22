@@ -1,4 +1,4 @@
-# experimental/registry-viewer — Project Registry ビューア（アルファ版 0.3.0-alpha）
+# experimental/registry-viewer — Project Registry ビューア（アルファ版 0.4.0-alpha）
 
 AI-PLC の Project Registry（`.claude/db/ai_plc.db`）と Layer のファイルを、ブラウザで見るローカル専用のツールです。**閲覧専用**で、DB にも Layer のファイルにも書きません。
 
@@ -12,6 +12,8 @@ AI-PLC の Project Registry（`.claude/db/ai_plc.db`）と Layer のファイル
   - 各 Project の詳細（goal・Layer フォルダ・タスク表〔実行時期・期限・運用タスクの印〕・中止の記録・起動プロンプト）
   - Program・業務Project でまとめた一覧（業務Project の表があるとき。下の「Program 別の表示」）
   - ステータス点検の指摘（食い違い）と機密判定（Jev 実験版の `aiplc_status_audit.py` があるとき）
+  - あなたの答えを待っている AI の質問（TODO の一覧に待ちの節があるとき。0.4.0-alpha〜）
+  - 片づける候補（長く止まっている Project と閉じ忘れ。Jev 実験版の `aiplc_status_audit.py` があるとき。0.4.0-alpha〜）
   - 分類（所属・種類・実行環境）のバッジと絞り込み（分類を付けたとき。下の「分類」）
 - できること: Layer のパスと起動プロンプトのコピー
 - できないこと: status の変更、行の追加・削除、名前や goal の編集、AI-PLC コマンドの実行、Notion への同期
@@ -65,7 +67,7 @@ python3 .claude/db/registry_viewer/server.py
 
 | 探す順番 | 無いとき |
 | --- | --- |
-| ① 環境変数 `AIPLC_STATUS_AUDIT` ② `<プロジェクト>/scripts/` ③ `<プロジェクト>/.claude/ai-plc-jev/scripts/`（`--with-jev` で入る場所） | 食い違い・`status差`・🔒（機密判定）は出ません。画面共有モードは、分類か Program 別の表示があるときだけ出ます |
+| ① 環境変数 `AIPLC_STATUS_AUDIT` ② `<プロジェクト>/scripts/` ③ `<プロジェクト>/.claude/ai-plc-jev/scripts/`（`--with-jev` で入る場所） | 食い違い・`status差`・「片づける候補」・🔒（機密判定）は出ません。画面共有モードは、分類か Program 別の表示があるときだけ出ます |
 
 - Jev 実験版を入れるとき（Jev の API キーは要りません。外部送信は `--jev` を付けたときだけです）は、AI-PLC のリポジトリを checkout した場所で `./install.sh --target <プロジェクト> cc --with-jev --dry-run` を実行し、予定を確かめてから `--dry-run` を外します。入れたあとはビューアを起動し直してください
 - `AIPLC_STATUS_AUDIT` で checkout の `experimental/jev/scripts/aiplc_status_audit.py` を指定しても使えます
@@ -86,6 +88,8 @@ python3 .claude/db/registry_viewer/server.py
 | 中止の記録 | status が cancelled の Project は、詳細に intent.yaml の `cancellation`（理由・判断日・承認・保持した成果・置換先・再検討の条件）を出します。起動プロンプトは出しません（再開は `/plc-lifecycle`） |
 | `status差` | intent.yaml と Registry の status が対応していない Project です（ステータス点検が見つかったときだけ出ます）。一致とみなす組み合わせ: active↔active、completed・done↔completed、deferred↔paused、blocked↔active、pending 系↔planned か active、paused↔paused、cancelled↔cancelled |
 | `食い違い N` | ステータス点検（`aiplc_status_audit.py`）が出す候補の数です（閉じ忘れ・停滞・タスクの不一致など） |
+| 「あなたの答えを待っている質問」と `答え待ち` | AI が仕事を止めて出した質問です。TODO の一覧（既定は `todo/todo.md`。場所と節の名前は `.ai-plc/config.yaml` の `ppm:`）の待ちの節から読みます（書くのは core の `ppm-todo/waiting_question.py`）。答えて行が消えた後に、再読み込みで消えます。core v2.8.0 以降のスキル・TODO の一覧・待ちの節のどれかが無ければ出ません。画面共有モードでは、🔒 の Project と、Project が分からない質問の中身を伏せます |
+| 「片づける候補」ボタン | 30日以上更新が無い Project と、タスクが全部終わって7日たっても閉じていない Project だけに絞り、理由を出します（決まりは core の `ppm-audit/tidy_candidates.py`。運用タスクが30日以内に動いている Project と、「続ける」と決めて30日たっていない Project は出ません）。詳細に、続ける・中止・完了を会話で決めるための文が出ます（この画面からは閉じません）。候補が無いとき、ステータス点検か core v2.8.0 以降のスキルが無いときは、ボタンが出ません |
 | 🔒 | ステータス点検と同じ基準で機密と判定された Project、または機密の所属（分類）の Project です。迷うものは機密の側に倒すので、機密でない Project にも付くことがあります |
 | 画面共有モード | 🔒 の Project の名前・goal・Layer パス・起動プロンプト・食い違いの理由・作業記録の更新・所属を伏せ、scope_id を `C-xxxxxxxx` にします。Program 別の表示では、私生活の Program（`display_group` が private）の名前をコード（`PG-xxxxxx`）にし、業務Project は名前を出さず `BIZ-xxxx` だけにします。ブラウザの表示を伏せるだけで（API の応答には含まれます）、ハッシュから元の ID を逆引きできるので秘匿化ではありません |
 | 起動プロンプト | Claude Code の形式です。intent が completed なら Re-Collection の `/01-collection`、backlog が空なら `/02-inception`（ただし intent の `workflow_depth` が simple なら `/04-operation`）、運用タスクだけの Layer と、それ以外は `/04-operation` を出します。intent に `pipeline_variant: jev` があっても本体版のコマンドを出します（実験版の `-jev` コマンドは凍結中のため）。Cursor・Codex では、それぞれの起動形式に読み替えてください |

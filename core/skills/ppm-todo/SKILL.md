@@ -32,6 +32,7 @@ description: ポートフォリオ層・TODO の一覧の見直し。Layer と T
 3. 待ちの節の各行を見直す（`todo_waiting.py`）。分け方:
    - 日付が過ぎた: 行の中の日付（M/D）がどれも今日より前 → 消す案（残りがあれば書き直す）
    - 解消したと分かる: 行に書かれた案件の ID がどれも閉じている（根拠は手元の Layer の intent の status だけ。Layer が無い ID だけ Registry の写しを見る）→ 消す案。ID は語の境界で照らし（語の途中には当てない）、3文字より短い ID と数字・記号だけの ID は照らさない（日付や番号の一部に当たるため）
+   - 答えを待っている AI の質問（「…から答え待ち」で終わる行）: いつ出した質問かを添えて「判断できない」に入れ、元の会話で答えるか、消すかを本人に聞く。行の案件が閉じていれば消す案にする
    - 判断できない: 「来週」のように日付がはっきりしない・日付も閉じた案件も無い → 本人に聞く
    - 予定表・メールは読まない。行の中のリンクも開かない。一覧のほかの行や本人の話から解消が分かるときは、その根拠を案に添える
 4. 本人に見せる。仕組みの言葉（keep・add・stale など）は出さず、「一覧にある」「足す候補」「外す候補」「期限を過ぎたか止まっている」と日本語で書く。進行中の差分と待ちの見直しは1つの確認にまとめ、行ごとに OK・直す・見送るを選べるようにする
@@ -40,6 +41,7 @@ description: ポートフォリオ層・TODO の一覧の見直し。Layer と T
 
 - 承認は会話の中の本人の言葉だけ。以前に別の案へもらった OK を、新しい候補に流用しない
 - 承認が無い行・あいまいな行は書かない
+- 例外は、AI が仕事を止めて出した質問の行だけ（「（1/20 22:50 から答え待ち）」で終わる行）。質問を出した会話が、承認を取らずに `waiting_question.py` で入れ、答えが届いたら消す（[question-ui.md](../ai-plc/references/question-ui.md) の「答え待ちを一覧に残す」）
 
 ### 3. 承認した行だけを書く
 
@@ -76,7 +78,7 @@ description: ポートフォリオ層・TODO の一覧の見直し。Layer と T
 
 ## ストレージ操作（ローカル実装）
 
-道具はどれもリポジトリのルートで実行する。置き場と節の名前は `.claude/skills/ppm/ppm_files.py` が設定から決める（道具に直書きしない）。
+道具はどれもリポジトリのルートで実行する。置き場と節の名前は `.claude/skills/ppm/ppm_files.py` が設定から決める（道具に直書きしない）。Cursor だけの配置では `.claude/` を `.cursor/` に読み替える。
 
 | 道具 | 役割 | 書くか |
 | --- | --- | --- |
@@ -84,6 +86,7 @@ description: ポートフォリオ層・TODO の一覧の見直し。Layer と T
 | `python3 .claude/skills/ppm-todo/inflight_programs.py [--detail] [--json]` | 業務プロジェクトごとのまとめ（表が無ければ平らな一覧） | 読むだけ（Registry は読み取り専用で開く） |
 | `python3 .claude/skills/ppm-todo/todo_waiting.py [--json]` | 待ちの節の見直しの案（key・分け方・根拠・`todo_sha256`） | 読むだけ |
 | `python3 .claude/skills/ppm-todo/todo_waiting.py --apply <承認ファイル> [--write]` | 承認した待ちの行だけを消す・書き直す | `--write` のときだけ、待ちの行だけ |
+| `python3 .claude/skills/ppm-todo/waiting_question.py add\|done\|list` | AI が出した質問の行を入れる・消す・一覧にする | add・done は待ちの節の自分の形の1行だけ。list は読むだけ |
 | `python3 .claude/skills/ppm-todo/todo_summary.py [--json]` | 最後のまとめ | 読むだけ |
 
 - 承認ファイルの形: `{"todo_sha256": "<案を出したときの値>", "items": [{"key": "<key>", "action": "delete"}, {"key": "<key>", "action": "rewrite", "text": "<新しい1行>"}]}`
