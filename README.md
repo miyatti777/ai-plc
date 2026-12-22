@@ -238,8 +238,8 @@ git pull             # 最新の版を取ってくる（失敗したら git stat
 - **AIPM の箱:** 新しく作る箱は一覧を `Sheets/` の直下に置きます。v1.14.0 で作った箱（`Documents/aipm_project`）はそのまま読めます
 - **`init_db.py` を手で実行するとき**は `--allow-production` を付けます
 - **Notion と同期している人**は、同期の前に移行が要ります（[CHANGELOG.md](CHANGELOG.md) の「DB の道具」）
-- **Registry ビューアを手でコピーしている人**は、古い `<プロジェクト>/.claude/db/registry_viewer` を消してから `experimental/registry-viewer` をコピーし直します（0.3.0-alpha から閲覧専用。v2.2.0〜）
-- **増えるもの:** 日次の入口 `/ppm`・`/ppm-plan`・`/ppm-status`・`/ppm-capture`・`/ppm-update`・`/ppm-close`・`/ppm-todo` と `ppm-inflight`（v2.4.0〜。TODO の一覧を使う人だけが呼びます。呼ばなければ何も変わりません）、PPM スキル `ppm-collection`・`ppm-scan`・`ppm-pmo`（v2.3.0〜）、ビューア `experimental/backlog-live`・`experimental/yaml-viewer`（v2.1.0〜。手でコピーして使います）。`tools/BacklogLive/server.py` を置いたプロジェクトでは、Stage の実行中に対象 Layer の画面を開きます（置いていなければ何も起きません）。`tools/YamlViewer/server.py` を置いたプロジェクトでは、Collection で箱を作った後にその Layer の YamlViewer を開きます（v2.5.0〜。YamlViewer 0.2.0-alpha が要るので、前の版をコピーしている人はコピーし直します）
+- **Registry ビューアを手でコピーしている人**は、古い `<プロジェクト>/.claude/db/registry_viewer` を消してから `experimental/registry-viewer` をコピーし直します（0.3.0-alpha から閲覧専用。v2.2.0〜。答え待ちの質問と片づける候補の表示は 0.4.0-alpha、v2.8.0〜）
+- **増えるもの:** 日次の入口 `/ppm`・`/ppm-plan`・`/ppm-status`・`/ppm-capture`・`/ppm-update`・`/ppm-close`・`/ppm-todo` と `ppm-inflight`（v2.4.0〜。TODO の一覧を使う人だけが呼びます。呼ばなければ何も変わりません。例外として v2.8.0 から、TODO の一覧に待ちの節があると、AI が答えを待って止まるときに質問を1行入れ、答えが届くと消します。止め方は CHANGELOG の 2.8.0 の「上げ方」）、PPM スキル `ppm-collection`・`ppm-scan`・`ppm-pmo`（v2.3.0〜）、ビューア `experimental/backlog-live`・`experimental/yaml-viewer`（v2.1.0〜。手でコピーして使います）。`tools/BacklogLive/server.py` を置いたプロジェクトでは、Stage の実行中に対象 Layer の画面を開きます（置いていなければ何も起きません）。`tools/YamlViewer/server.py` を置いたプロジェクトでは、Collection で箱を作った後にその Layer の YamlViewer を開きます（v2.5.0〜。YamlViewer 0.2.0-alpha が要るので、前の版をコピーしている人はコピーし直します）
 - 実験版（Jev 監視）は 1.12.0-exp.2 のまま変わりません
 - 変更の全体は [CHANGELOG.md](CHANGELOG.md) にあります
 
@@ -791,7 +791,7 @@ python3 .claude/db/sync.py sync     # 双方向同期
 
 ### 画面で見る（アルファ版: `experimental/registry-viewer/`）
 
-Registry をブラウザで一覧（親子のツリー・status・進捗率）できる、ローカル専用・閲覧専用のビューアを、**アルファ版**として置いています（0.3.0-alpha。v2.2.0〜）。installer の対象外なので、プロジェクトに手でコピーして使います。
+Registry をブラウザで一覧（親子のツリー・status・進捗率）できる、ローカル専用・閲覧専用のビューアを、**アルファ版**として置いています（0.4.0-alpha。v2.2.0〜）。installer の対象外なので、プロジェクトに手でコピーして使います。
 
 ```bash
 cp -R experimental/registry-viewer <プロジェクト>/.claude/db/registry_viewer
@@ -799,6 +799,7 @@ cd <プロジェクト> && python3 .claude/db/registry_viewer/server.py   # http
 ```
 
 - **0.3.0-alpha から閲覧専用です。** 画面から Project や Task の status は変えられません。変えるときは `/plc-lifecycle`（中止・再開）や各 Stage の実行で行います。Jev 実験版（`--with-jev`）を入れた環境では、ステータス点検の指摘も表示します
+- 0.4.0-alpha（v2.8.0〜）から、あなたの答えを待っている AI の質問（TODO の一覧を使っているとき）と、長く止まっている案件・閉じ忘れの案件（「片づける候補」。Jev 実験版を入れた環境）を出します
 - 中止した Project（cancelled）を絞り込みと件数に出し、中止の記録を詳細に表示します。運用タスク（`recurrence`）は進捗から外し、タスクの表に実行時期と期限を出します
 - 一覧を、作業記録（backlog・context）の更新が新しい順に並べられます（更新順・開始日順・ID 順）
 - 業務プロジェクトの表（`python3 .claude/db/business_registry.py`）を作ってある DB では、Program・業務プロジェクトごとに案件をまとめて見られます（前提と手順は [`experimental/registry-viewer/README.md`](experimental/registry-viewer/README.md) の「Program 別の表示」）
@@ -840,7 +841,7 @@ cd <プロジェクト> && python3 tools/YamlViewer/server.py    # http://127.0.
 |--------|------|------|
 | `ppm-registry` | Project Registry（`.claude/db/ai_plc.db`）の照会と追加 | いつでも |
 | `plc-db-sync` | ローカル DB ⇔ Notion DB の同期（旧 `ai-plc-db-sync`） | Notion の設定をしたとき |
-| `ppm-audit` | ステータス点検（intent・backlog・Registry の食い違いの洗い出しと、承認した行だけの反映） | 実験版（`--with-jev`）を入れたとき |
+| `ppm-audit` | ステータス点検（intent・backlog・Registry の食い違いの洗い出しと、承認した行だけの反映）。止まっている案件・閉じ忘れの案件を並べ、1件ずつ「続ける・中止・完了」を選んで片づける（v2.8.0〜） | 実験版（`--with-jev`）を入れたとき |
 | `ppm-viewer` | Registry ビューア（ブラウザ）の起動・停止 | `experimental/registry-viewer` を手でコピーしたとき（閲覧専用。ステータス点検の指摘の表示は実験版も入れたときだけ） |
 | `plc-consult` | アイデア相談。「ここをこうしたい」を今の Layer と照らして 却下／今のタスク内で修正／Re-Inception／Re-Collection／いつかやる に振り分け、所感と次に打つコマンドを返す（読み取り専用。v1.10.0〜） | いつでも |
 | `plc-auto` | 固定本文をnative Goalに設定し、この会話のLayerを自動完走する専用入口（v1.13.0〜）。表示名も `plc-auto` | 利用者の明示実行・Goal管理ツールが利用可能。使えない場合は未設定で停止して `/goal` を案内（[詳細](docs/plc-auto.md)） |
@@ -857,7 +858,7 @@ cd <プロジェクト> && python3 tools/YamlViewer/server.py    # http://127.0.
 | `ppm-pmo` | 複数案件の PMO。案件間の依存の遅れ・共有する人や資源の上限超過・共通の課題を洗い出し、責任者向けの判断メモと、決定の案件別の要求・反映の照合を作る（v2.3.0〜） | 頼んだとき（Python 3 の標準ライブラリだけで動きます） |
 | `ppm`（`/ppm`） | 日次の入口の振り分け。「今日の状況」「明日の計画」「この案件を再開」などの言葉から、下の日次のスキルか Stage の入口を1つ選ぶ（v2.4.0〜） | いつでも |
 | `ppm-plan` | 翌日の WillDo（その日にやる行の一覧）の案を作る。First Task・差し込み・繰り越し・TODO から・Daily Task の5つの欄に、空き時間と件数の上限に収まる範囲で入れ、承認の後に保存する（v2.4.0〜） | TODO の一覧があるとき（無ければ、同梱の雛形から作るかを聞きます） |
-| `ppm-status` | 進行中の案件（TODO の一覧）と今日の WillDo・緊急の行を表示する（読み取り専用。v2.4.0〜） | いつでも（TODO の一覧や WillDo が無ければ「まだ無い」と書いて、作る入口を案内します） |
+| `ppm-status` | 進行中の案件（TODO の一覧）と今日の WillDo・緊急の行を表示する（読み取り専用。v2.4.0〜）。あなたの答えを待っている質問があれば最初に出す（v2.8.0〜） | いつでも（TODO の一覧や WillDo が無ければ「まだ無い」と書いて、作る入口を案内します） |
 | `ppm-capture` | 差し込みを、今日（緊急）・明日以降（日記）・TODO の一覧・いつかやる のどれかに振り分けて記録する（v2.4.0〜） | いつでも（日記は無ければ雛形から作ります。TODO の一覧へ書くときだけ、無ければ作るかを聞きます） |
 | `ppm-update` | 今日の WillDo と緊急の行に完了を付ける（v2.4.0〜） | その日の WillDo があるとき（無ければ `/ppm-plan` を案内して止まります） |
 | `ppm-close` | 終業の振り返り。実行率を出し、未完了の行ごとに 繰り越し・TODO へ・やめた を決めて WillDo の行に残す（v2.4.0〜） | その日の WillDo があるとき（無ければ `/ppm-plan` を案内して止まります） |
@@ -865,6 +866,12 @@ cd <プロジェクト> && python3 tools/YamlViewer/server.py    # http://127.0.
 | `ppm-inflight` | Layer の intent から進行中の候補を洗い出し、TODO の一覧との差分を出す（読み取り専用。v2.4.0〜） | いつでも（TODO の一覧が無ければ、候補を全部「一覧に無い」として出します） |
 
 **日次の入口（v2.4.0〜）:** 人の1日の予定を扱う任意のスキルです。TODO の一覧（既定は `todo/todo.md`）・WillDo・日記を使い、置き場と見出しの名前は `.ai-plc/config.yaml` の `ppm:` で替えられます（書かなければ既定で動きます。キーと書式は `.claude/skills/ppm/README.md`、雛形は `.claude/skills/ppm/templates/`）。使わなくても Stage の動きは変わりません。Layer の intent・backlog が正で、TODO の一覧は案件1行の写しです。予定表は使える接続があれば読み、無ければ空き時間を聞きます。メールは既定で読みません。
+
+**止まっている所を見つける（v2.8.0〜）:**
+
+- **答えを待っている質問:** AI が承認や選択を待って止まるとき、質問を TODO の一覧の待ちの節（既定は「待ち／要確認」）に1行残し、答えが届いたら消します（この行だけは、承認を取らずに入れて消します）。会話を閉じた後でも、`/ppm-status` と Registry ビューアで、どの案件が何の答えを待っているかが分かります。TODO の一覧や待ちの節が無ければ、何も書きません
+- **止まっている案件:** `/ppm-audit` に「止まっている案件を片づけて」と頼むと、30日以上更新の無い案件と閉じ忘れの案件を並べ、1件ずつ「続ける・中止・完了」を選べます（実験版 `--with-jev` が要ります。初めて中止するときだけ、`/plc-lifecycle` の手順で Registry の DB の移行が1回要ります）
+- **状態を JSON で読む:** `python3 .claude/skills/ppm/ppm_state.py` が、進行中の案件・答え待ちの質問・今日の計画の件数を1つの JSON で返します。コマンドを動かせない道具のために MCP の口（`ppm_state_mcp.py`）もあります。どちらも読むだけです。**題名は、`.ai-plc/config.yaml` の `state_reader` で許した案件だけに出ます。** 書かなければ件数だけを返します（書き方は `.claude/skills/ppm/README_ppm_state.md`）
 
 名前の決まりは `.claude/rules/ai-plc-system.md` の §6 にあります（Stage は `0N-<stage>`、案件の中のユーティリティは `plc-<機能>`、案件をまたぐものは `ppm-<機能>`、AIPM の箱の操作は `pm-<機能>`）。3つの層の定義は `.claude/skills/ai-plc/references/three-tiers.md` です。
 
@@ -944,7 +951,7 @@ AI-PLC の作業中に、Jev に「前の段階に戻るべき兆しはないか
 ./install.sh --target /path/to/your/project cc --with-jev
 ```
 
-- 現在のcheckoutでは core も同時に 2.7.0 に上がります。上がったかどうかは、`.ai-plc-version` が `2.7.0`、台帳（`.ai-plc-install-manifest`）の `experimental_jev` の `package_version` が `1.12.0-exp.2` になっていることで確かめられます。1.8.1-exp.1・1.8.0-exp.1 からも同じ手順で上げられます
+- 現在のcheckoutでは core も同時に 2.8.0 に上がります。上がったかどうかは、`.ai-plc-version` が `2.8.0`、台帳（`.ai-plc-install-manifest`）の `experimental_jev` の `package_version` が `1.12.0-exp.2` になっていることで確かめられます。1.8.1-exp.1・1.8.0-exp.1 からも同じ手順で上げられます
 - `--with-jev` を付けずに更新すると、core だけが上がり、実験版は前の版のまま残ります。前の版の実験版スキルは core 1.8.1 の時点のもので、Construction を既定で省く変更と自動完走（/goal）に対応していないので、実験版も一緒に上げてください
 - 1.12.0-exp.2 を入れた後に、前の実験版を配る checkout の installer で `--with-jev` を付けると、`[CONFLICT] component downgrade refused: experimental_jev` などの行を出して止まり、何も書き換えません。前の版に戻したいときは、今の checkout で `uninstall.sh cc` してから、前の版の checkout で入れ直します
 
@@ -952,7 +959,7 @@ AI-PLC の作業中に、Jev に「前の段階に戻るべき兆しはないか
 
 - **会話監視 hook と成功条件カバー判定を凍結しました。** `/02-inception-jev` はカバー判定を呼ばず（`jev_monitor: true` でも）、`/02-inception-jev`・`/03-construction-jev`・`/04-operation-jev` の会話監視の案内は「登録しない（登録済みなら外してよい）」に変えました。スクリプトは残しますが更新しません。Backtrack の異常ヒント（`/04-operation-jev` の 5.5b・6b）とステータス点検は変わりません
 - **`KNOWN_RELEASES.sha256`:** 1.12.0-exp.1 の配布物のハッシュを足しました
-- この実験版リリースでは Python のコードと installer の処理は変えていません。現在のcoreは2.7.0ですが、この実験版はcore 1.12.0時点のままです
+- この実験版リリースでは Python のコードと installer の処理は変えていません。現在のcoreは2.8.0ですが、この実験版はcore 1.12.0時点のままです
 
 それより前の変更（1.12.0-exp.1 など）は CHANGELOG にあります。
 

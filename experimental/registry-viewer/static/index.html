@@ -66,6 +66,9 @@ main { display: grid; grid-template-columns: minmax(340px, 44%) 1fr; gap: 0; min
 .warn { color: var(--warn); background: var(--warn-soft); }
 .cls { color: var(--accent); background: var(--accent-soft); }
 .clsrow { grid-column: 1 / -1; display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.waitbox { border-bottom: 1px solid var(--line); background: var(--warn-soft); padding: 8px 12px; }
+.waitbox ul { margin: 4px 0 0; padding-left: 18px; }
+.waitbox li { margin: 4px 0; overflow-wrap: anywhere; }
 .lock { color: var(--muted); border-color: var(--line); }
 .memb { color: var(--text); background: var(--panel); border-color: var(--line); }
 .memb.rel { color: var(--muted); border-style: dashed; }
@@ -128,6 +131,7 @@ dialog ul { padding-left: 18px; }
       <label class="note" id="groupModeLabel" hidden>表示 <select id="groupMode" data-testid="group-mode" aria-label="一覧のまとめ方"><option value="tree">親子ツリー</option><option value="program">Program別</option></select></label>
       <span id="statusChips"></span>
       <button class="chip" id="issuesOnly" aria-pressed="false" data-testid="filter-issues-chip">食い違いあり</button>
+      <button class="chip" id="tidyOnly" aria-pressed="false" data-testid="filter-tidy-chip" title="30日以上更新が無い案件と、タスクが全部終わったのに閉じていない案件">片づける候補</button>
       <span id="clsFilters" hidden>
         <select id="fAff" data-testid="filter-affiliation" title="所属"></select>
         <select id="fKind" data-testid="filter-kind" title="種類"></select>
@@ -135,6 +139,7 @@ dialog ul { padding-left: 18px; }
       </span>
     </div>
     <p class="note" id="activityNotice" style="padding:0 14px" data-testid="activity-notice"></p>
+    <div id="waiting" class="waitbox" hidden data-testid="waiting-questions"></div>
     <div id="rows" data-testid="project-list"></div>
   </div>
   <div id="detail" data-testid="project-detail"><div class="empty">左の一覧から Project を選んでください</div></div>
@@ -144,7 +149,7 @@ dialog ul { padding-left: 18px; }
 "use strict";
 const TOKEN = "__VIEWER_TOKEN__";
 const STATUSES = ["active", "planned", "paused", "completed", "cancelled"];
-const st = { data: null, sel: null, filter: new Set(["active"]), issuesOnly: false, q: "", collapsed: new Set(),
+const st = { data: null, sel: null, filter: new Set(["active"]), issuesOnly: false, tidyOnly: false, q: "", collapsed: new Set(),
   cls: { affiliation: "", kind: "", executor: "" },
   share: false, detail: null, sort: "updated", group: "tree" };
 try { const saved = JSON.parse(localStorage.getItem("rv-prefs") || "{}");
@@ -241,6 +246,10 @@ function renderHeader() {
   $("statusChips").querySelectorAll("button").forEach((b) => b.onclick = () => {
     const s = b.dataset.s; st.filter.has(s) ? st.filter.delete(s) : st.filter.add(s); savePrefs(); renderHeader(); renderList(); });
   $("issuesOnly").setAttribute("aria-pressed", st.issuesOnly);
+  const tidyCount = st.data.projects.filter((p) => p.tidy).length;
+  if (!tidyCount) st.tidyOnly = false;
+  $("tidyOnly").hidden = !tidyCount; $("tidyOnly").textContent = `片づける候補 ${tidyCount}`;
+  $("tidyOnly").setAttribute("aria-pressed", st.tidyOnly);
   $("share").checked = st.share;
   $("sortOrder").value = st.sort;
   $("groupModeLabel").hidden = !st.data.membership;
@@ -292,6 +301,7 @@ function activityText(p) {
 function matches(p) {
   if (!st.filter.has(p.status)) return false;
   if (st.issuesOnly && !p.issues && !p.status_mismatch) return false;
+  if (st.tidyOnly && !p.tidy) return false;
   const c = p.classification;
   if (c) {
     for (const axis of ["affiliation", "kind"]) {
@@ -323,7 +333,31 @@ function membershipRow(p) {
   return parts.length ? `<div class="clsrow" data-testid="project-membership"><span class="caret"></span>${parts.join("")}</div>` : "";
 }
 
+// 答えを待っている AI の質問。共有モードでは、機密の案件と、案件が分からない質問の中身を出さない
+const waitingOf = (sid) => (st.data.waiting || []).filter((w) => w.scope === sid);
+function waitingText(w, p) {
+  return st.share && (!p || p.confidential) ? "（画面共有モードのため非表示）" : `${esc(w.question)} <span class="note">${esc(w.since)} から</span>`;
+}
+function renderWaiting() {
+  const list = st.data.waiting || [], box = $("waiting"), by = new Map(st.data.projects.map((p) => [p.scope_id, p]));
+  // 共有モードでは、案件が分からない質問を1行にまとめる
+  const shown = list.filter((w) => !st.share || by.has(w.scope)), rest = list.length - shown.length;
+  box.hidden = !list.length && !st.data.waiting_error;
+  box.innerHTML = st.data.waiting_error ? "答えを待っている質問を読めませんでした（TODO の一覧と .ai-plc/config.yaml の ppm の設定を確認してください）"
+    : `<b>あなたの答えを待っている質問 ${list.length}件</b><ul>${shown.map((w) => {
+    const p = by.get(w.scope);
+    const who = p ? `<a href="#" data-wait="${esc(p.scope_id)}">${esc(masked(p) ? label(p) : p.name)}</a>` : esc(w.name);
+    return `<li>${who}：${waitingText(w, p)}</li>`; }).join("")}${rest ? `<li>ほか ${rest}件（画面共有モードのため非表示）</li>` : ""}</ul>`;
+  box.querySelectorAll("[data-wait]").forEach((a) => a.onclick = (ev) => { ev.preventDefault(); openDetail(a.dataset.wait); });
+}
+
+// 共有モードの機密の案件では、更新の時期と件数を出さない（作業記録の更新と同じ扱い）
+const tidyText = (p) => { const t = p.tidy; return masked(p) ? "片づける候補（画面共有モードのため理由は非表示）" : t.recurring ? `繰り返しのタスクを含めて、${t.days}日前から更新なし。残りのタスクは${t.total}件中${t.open}件`
+  : t.all_done ? `タスク${t.total}件が全部終わっているのに、閉じていません（${t.days}日前から更新なし）`
+  : t.total ? `${t.days}日前から更新なし。残りのタスクは${t.total}件中${t.open}件` : `${t.days}日前から更新なし。タスクがまだ1つもありません`; };
+
 function renderList() {
+  renderWaiting();
   const out = [];
   if (grouping()) renderGroups(out); else renderProjects(st.data.projects, 0, out);
   $("rows").innerHTML = out.length ? out.join("") : '<div class="empty">条件に合う Project はありません</div>';
@@ -388,6 +422,7 @@ function renderProjects(list, base, out) {
       <div class="t"><span class="caret" data-toggle="${esc(p.scope_id)}">${ch.length ? (col ? "▸" : "▾") : ""}</span>
         <span class="sid">${esc(label(p))}</span><span class="nm">${esc(pname(p))}</span></div>
       <div class="r">${p.confidential ? '<span class="badge lock" title="機密判定（status_audit と同じ基準・機密の所属を含む）">🔒</span>' : ""}
+        ${waitingOf(p.scope_id).length ? '<span class="badge warn" title="AI の質問があなたの答えを待っています">答え待ち</span>' : ""}
         ${p.status_mismatch ? '<span class="badge warn" title="intent と Registry の status が違う">status差</span>' : ""}
         ${p.issues ? `<span class="badge warn" title="aiplc_status_audit の候補">食い違い ${p.issues}</span>` : ""}
         ${badge(p.status)}</div>
@@ -395,6 +430,7 @@ function renderProjects(list, base, out) {
         `<span class="bar"><i style="width:${pc}%"></i></span>${pr.done}/${pr.total}（${pc}%）`}
         ${p.layer_path ? "" : '<span title="Layer フォルダが見つからない">Layerなし</span>'}
         ${p.deadline ? `<span>期限 ${esc(p.deadline)}</span>` : ""}</div>
+      ${st.tidyOnly && p.tidy ? `<div class="clsrow" data-testid="project-tidy"><span class="caret"></span>${esc(tidyText(p))}</div>` : ""}
       <div class="clsrow note" data-testid="project-activity"><span class="caret"></span>${esc(activityText(p))}${!masked(p) && st.sort === "updated" && effective.get(p.scope_id) && effective.get(p.scope_id) !== p ? `<span> ／ グループ順位: ${esc(label(effective.get(p.scope_id)))} · ${esc(activityText(effective.get(p.scope_id)))}</span>` : ""}</div>
       ${clsBadges(p) ? `<div class="clsrow"><span class="caret"></span>${clsBadges(p)}</div>` : ""}${membershipRow(p)}</div>`);
     if (!col) out.push(...sub);
@@ -427,6 +463,8 @@ function renderDetail() {
       <dt>status</dt><dd>${badge(d.status)} <span class="note">intent: ${esc(d.intent_status ?? "—")}${d.summary_status ? ` ／ backlog summary: ${esc(d.summary_status)}` : ""}</span>
         ${d.status_mismatch ? '<span class="badge warn">intent と Registry が違う</span>' : ""}
         ${d.duplicate_folder ? '<span class="badge warn">同じ scope_id のフォルダが複数あります（最初の1つを表示）</span>' : ""}</dd>
+      ${waitingOf(d.scope_id).length ? `<dt>答え待ち</dt><dd data-testid="detail-waiting">${waitingOf(d.scope_id).map((w) => `<div>${waitingText(w, d)}</div>`).join("")}</dd>` : ""}
+      ${d.tidy ? `<dt>片づける候補</dt><dd data-testid="detail-tidy">${esc(tidyText(d))}${m ? "" : `<div class="note">続ける・中止・完了は、会話で決めます。次の文を貼ると始まります</div>${copy(`/ppm-audit この案件を片づけたい: ${d.layer_path}`, "detail-tidy-copy")}`}</dd>` : ""}
       <dt>進捗</dt><dd>${pc === null ? "タスクなし" : `<span class="ops"><span class="bar"><i style="width:${pc}%"></i></span>${pr.done}/${pr.total}（${pc}%・${pr.source === "backlog" ? "backlog.yaml" : "Registry"} 基準）</span>`}</dd>
       <dt>depth / mode</dt><dd>${esc(d.depth)} / ${esc(d.mode)}</dd>
       ${d.classification && m ? '<dt>分類</dt><dd>（機密のため非表示）</dd>' : ""}
@@ -487,6 +525,7 @@ $("reload").onclick = () => load(true);
 $("groupMode").onchange = (e) => { if (["tree", "program"].includes(e.target.value)) { st.group = e.target.value; savePrefs(); renderList(); } };
 $("sortOrder").onchange = (e) => { if (["updated", "started", "id"].includes(e.target.value)) { st.sort = e.target.value; savePrefs(); renderList(); } };
 $("q").oninput = (e) => { st.q = e.target.value.trim(); renderList(); };
+$("tidyOnly").onclick = () => { st.tidyOnly = !st.tidyOnly; renderHeader(); renderList(); };
 $("issuesOnly").onclick = () => { st.issuesOnly = !st.issuesOnly; renderHeader(); renderList(); };
 $("share").checked = st.share;
 $("share").onchange = (e) => {

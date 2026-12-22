@@ -29,6 +29,7 @@ description: ポートフォリオ層の入口。依頼の目的から、日次�
 | 「外のツールから仕事を拾って」 | [/ppm-scan](../ppm-scan/SKILL.md) | 指定した範囲だけで1回集める。保存したメモは /ppm-todo に渡せる |
 | 「いつかやりたい」「ストックから始めたい」 | [/ppm-someday](../ppm-someday/SKILL.md) | ストックに貯める／1件を正式に始める |
 | 「状態の食い違い・閉じ忘れを点検して」 | [/ppm-audit](../ppm-audit/SKILL.md) | 点検は読むだけ。直すのは承認の後 |
+| 「止まっている案件を片づけて」 | [/ppm-audit](../ppm-audit/SKILL.md) | 1件ずつ「続ける・中止・完了」を選んで反映（実験版 `--with-jev` が要る） |
 | 「案件の一覧を見せて」「Registry に登録して」 | [/ppm-registry](../ppm-registry/SKILL.md) | Registry を見る・足す |
 | 「複数の案件をまとめて週次で見て」 | [/ppm-pmo](../ppm-pmo/SKILL.md) | 案件をまたぐ状況・依存・資源をまとめる |
 | 「この案件を新しく始める」 | [/01-collection](../ai-plc/01-collection/SKILL.md) | 先に /ppm-collection で同じ目的の既存の案件を照らす。あれば下の再開へ |

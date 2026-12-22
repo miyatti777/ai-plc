@@ -309,6 +309,40 @@ class ReadTests(Base):
         self.assertEqual(cm.exception.code, 404)
 
 
+class TidyTests(Base):
+    def setUp(self):
+        super().setUp()
+        if self.reg._skill_module("ppm-audit", "tidy_candidates.py", ("judge",)) is None:
+            self.skipTest("tidy_candidates.py が見つからない")
+
+    def test_tidy_follows_the_audit(self):
+        old = 1_600_000_000
+        for folder in ("parent-layer", "done-layer"):
+            os.utime(self.flow / folder / "backlog.yaml", (old, old))
+        by = {p["scope_id"]: p for p in self.reg.list_projects()["projects"]}
+        t = by["L-9001"]["tidy"]
+        self.assertEqual((t["all_done"], t["total"], t["open"]), (False, 3, 2))
+        self.assertGreater(t["days"], 30)
+        self.assertTrue(by["L-9003"]["tidy"]["all_done"])
+        self.assertIsNone(by["L-9002"]["tidy"])
+        self.assertEqual(self.reg.project_detail("L-9001")["tidy"], t)
+
+    def test_recently_touched_is_not_tidy(self):
+        by = {p["scope_id"]: p for p in self.reg.list_projects()["projects"]}
+        self.assertEqual([by[s]["tidy"] for s in ("L-9001", "L-9003")], [None, None])
+
+    def test_an_error_in_the_module_does_not_stop_the_list(self):
+        def judge(*_):
+            raise TypeError("x")
+        self.reg._skill_module = lambda *_: type("M", (), {"judge": staticmethod(judge)})
+        self.assertEqual([p["tidy"] for p in self.reg.list_projects()["projects"]], [None] * 4)
+
+    def test_without_the_module_nothing_is_shown(self):
+        os.utime(self.flow / "parent-layer" / "backlog.yaml", (1_600_000_000, 1_600_000_000))
+        self.reg._skill_module = lambda *_: None
+        self.assertTrue(all(p["tidy"] is None for p in self.reg.list_projects()["projects"]))
+
+
 class ReadonlyMutationTests(Base):
     def test_all_old_direct_mutations_reject_without_changes(self):
         before = self.files_and_db()
@@ -378,6 +412,36 @@ class HttpTests(Base):
         st, data = self.req("GET", "/api/projects")
         self.assertEqual(st, 200)
         self.assertEqual(len(json.loads(data)["projects"]), 4)
+
+    def test_api_projects_waiting_questions(self):
+        if self.reg._skill_module("ppm-todo", "todo_waiting.py", ("open_questions", "shared_root")) is None:
+            self.skipTest("todo_waiting.py が見つからない")
+
+        def got():
+            d = json.loads(self.req("GET", "/api/projects")[1])
+            return d["waiting"], d["waiting_error"]
+        self.assertEqual(got(), (None, False))  # TODO の一覧が無い
+        todo = self.root / "todo" / "todo.md"
+        todo.parent.mkdir()
+        todo.write_text("## 待ち／要確認\n\n- 親PJ（L-9001）：この案でよいか（1/20 22:50 から答え待ち）\n"
+                        "- 机の買い替え：どちらにするか（1/21 9:05 から答え待ち）\n- 請求書の返事を待つ\n", encoding="utf-8")
+        self.assertEqual([(w["scope"], w["name"], w["question"], w["since"]) for w in got()[0]],
+                         [("L-9001", "親PJ", "この案でよいか", "1/20 22:50"), (None, "机の買い替え", "どちらにするか", "1/21 9:05")])
+        todo.write_text("## 待ち／要確認\n", encoding="utf-8")  # 一覧の使い回しの間でも、答えた質問は残らない
+        self.assertEqual(got(), ([], False))
+        todo.write_bytes("## 待ち\n".encode("cp932"))
+        self.assertEqual(got(), (None, True))
+        cfg = self.root / ".ai-plc" / "config.yaml"
+        cfg.parent.mkdir()
+        cfg.write_text("ppm:\n  todo:\n    waiting_section: null\n", encoding="utf-8")
+        self.assertEqual(got(), (None, False))
+        cfg.write_text("ppm:\n  todo:\n    path: 5\n", encoding="utf-8")
+        self.assertEqual(got(), (None, True))
+
+    def test_api_projects_without_waiting_module(self):
+        self.reg._skill_module = lambda *_: None
+        d = json.loads(self.req("GET", "/api/projects")[1])
+        self.assertEqual((d["waiting"], d["waiting_error"], len(d["projects"])), (None, False, 4))
 
     def test_api_health(self):
         st, data = self.req("GET", "/api/health")

@@ -27,5 +27,6 @@ description: AI-PLCの Registry ビューア（ブラウザで Project 一覧・
 
 - **閲覧専用（0.3.0-alpha〜）。** 画面から status は変えられない。Project の中止・再開は `/plc-lifecycle`、タスクの進行は各 Stage（`/04-operation` など）で行う。0.2.x の古いコピーが入っていれば、README の手順で入れ直すよう伝える
 - 食い違い・機密判定は Jev 実験版（`--with-jev`）の `aiplc_status_audit.py` があるときだけ出る。無くても一覧・詳細は見られる（起動時に `mode: readonly（理由）` と出る）
+- 「あなたの答えを待っている質問」は、TODO の一覧（既定は `todo/todo.md`）に待ちの節があるときに出る。「片づける候補」は、上の `aiplc_status_audit.py` があるときに出る（TODO の一覧は要らない。どちらの表示も 0.4.0-alpha〜。画面からは答えることも閉じることもできない）
 - Program 別の表示は、業務Project の表（`business_registry.py init`）があり、DB が Identity v2.0 のときだけ出る（README の「Program 別の表示」）
 - 行の追加・削除や Notion 同期（`/plc-db-sync`）はできない。常駐しないので、使い終わったら止める
