@@ -23,6 +23,7 @@ LIGHT_VERSION = 1
 LIGHT_RECORD = 'format_contract.yaml'     # kind aipm_light: the box record of an aipm-light Layer
 SHEETS_RECORD = 'light_sheets.yaml'       # kind aipm_sheets: the record of the sheets added to an aipm Layer
 SHEETS = ('todo', 'wbs')
+EXTRA_SHEETS = ('stakeholders',)   # registers contract v5: placed when the bound contract has the file
 UNUSED_REFS = {'wbs': ('issue_ids', 'milestone_id')}
 SOURCE_ID = re.compile(r'[IH]\d+')
 OS_METAFILES = {'.DS_Store'}
@@ -45,6 +46,11 @@ def is_light(layer):
     return method(layer)[0] == LIGHT
 
 
+def extra_sheets(rc):
+    """The sheets beyond todo and wbs that this registers contract gives the light box (none before v5)."""
+    return tuple(n for n in EXTRA_SHEETS if n in rc['files'])
+
+
 def _registers(version=None):
     q = registers_contract_path(version)
     rc = load(q)
@@ -61,7 +67,7 @@ def expected_record(layer, kind, saved=None):
     return {'kind': kind, 'light_version': LIGHT_VERSION, 'scope_id': d.get('scope_id'),
             'layout': SHEETS_LAYOUT, 'package_root': SHEETS_ROOT,
             'registers_contract_version': rc['version'], 'registers_contract_sha256': sha(q),
-            'files': {n: rl['files'][n]['path'] for n in SHEETS},
+            'files': {n: rl['files'][n]['path'] for n in SHEETS + extra_sheets(rl)},
             'reference_fields_unused': {'wbs': list(UNUSED_REFS['wbs']), 'todo_source_ids': ['I', 'H']},
             'version': 'aipm-light.' + str(LIGHT_VERSION) + rc['contract_suffix']}
 
@@ -79,19 +85,22 @@ def record(layer):
     return None, None, None
 
 
-def contract(layer):
-    """(record, registers contract limited to todo/wbs with Sheets/ paths, {name: file}) of the light sheets."""
+def contract(layer, saved=None):
+    """(record, registers contract limited to the sheets of the light box with Sheets/ paths, {name: file}). saved: a
+    record to read the box with instead of the one on disk (add_stakeholders checks the box under the latest contract
+    without writing)."""
     layer = Path(layer).absolute()
-    kind, _, saved = record(layer)
+    kind, _, on_disk = record(layer)
     if kind is None:
         raise ValueError('no AIPM light sheets in this Layer (run package.py init --light, or add-sheets)')
+    saved = on_disk if saved is None else saved
     q, rc = _registers(saved.get('registers_contract_version'))
     if sha(q) != saved.get('registers_contract_sha256'):
         raise ValueError('registers contract changed or hash mismatch')
     rc = registers_layout({'layout': SHEETS_LAYOUT}, rc)
-    rc['files'] = {n: rc['files'][n] for n in SHEETS}
+    rc['files'] = {n: rc['files'][n] for n in SHEETS + extra_sheets(rc)}
     root = safe_path(layer, SHEETS_ROOT)
-    return saved, rc, {n: safe_path(root, rc['files'][n]['path']) for n in SHEETS}
+    return saved, rc, {n: safe_path(root, rc['files'][n]['path']) for n in rc['files']}
 
 
 def _collision(layer, kind):
@@ -135,15 +144,15 @@ def init_light(layer, *, apply=True):
     if why:
         raise ValueError(why + ' (nothing written)')
     c = expected_record(layer, LIGHT_KIND)
-    plan = [LIGHT_RECORD] + [c['files'][n] for n in SHEETS]
+    plan = [LIGHT_RECORD] + list(c['files'].values())
     if not apply:
         return {'route': LIGHT, 'created': False, 'planned': [SHEETS_ROOT + '/' + p for p in plan]}
     root.mkdir(parents=True, exist_ok=True)
     _write_new(root / LIGHT_RECORD, c)
-    for n in SHEETS:
+    for n in c['files']:
         _write_new(safe_path(root, c['files'][n]), {n: []})
     return {'route': LIGHT, 'created': True, 'package': str(root), 'contract': c, 'outputs': outputs(layer),
-            'note': 'AIPM ライトモードの箱（WBS と TODO のシートだけ）。19文書・issues・hypotheses・roadmap は作らない'}
+            'note': 'AIPM ライトモードの箱（WBS と TODO のシート。契約 v5 からはステークホルダーのシートも）。19文書・issues・hypotheses・roadmap は作らない'}
 
 
 def outputs(layer):
@@ -152,13 +161,13 @@ def outputs(layer):
     kind, q, saved = record(layer)
     if kind is None:
         return []
-    rels = [q.name] + [saved['files'][n] for n in SHEETS]
+    rels = [q.name] + list(saved['files'].values())
     root = safe_path(layer, SHEETS_ROOT)
     return [{'path': SHEETS_ROOT + '/' + r, 'sha256': sha(root / r)} for r in rels if (root / r).is_file()]
 
 
 def add_sheets(layer, *, apply=False):
-    """Decision 6: give an aipm Layer without aipm.registers the two sheets (kind aipm_sheets). Never overwrites; the
+    """Give an aipm Layer without aipm.registers the two sheets (kind aipm_sheets). Never overwrites; the
     aipm package and its format_contract.yaml stay as they are. Dry run unless apply."""
     layer = Path(layer).absolute()
     m, _ = method(layer)
@@ -177,32 +186,138 @@ def add_sheets(layer, *, apply=False):
     why = _collision(layer, SHEETS_KIND)
     c = expected_record(layer, SHEETS_KIND)
     root = safe_path(layer, SHEETS_ROOT)
-    taken = [p for p in [SHEETS_RECORD] + [c['files'][n] for n in SHEETS] if (root / p).exists() or (root / p).is_symlink()]
+    taken = [p for p in [SHEETS_RECORD] + list(c['files'].values()) if (root / p).exists() or (root / p).is_symlink()]
     if why is None and taken:
         why = SHEETS_ROOT + '/ already has ' + ', '.join(taken)
     if why:
         raise ValueError(why + ' (nothing written)')
-    plan = [SHEETS_ROOT + '/' + p for p in [SHEETS_RECORD] + [c['files'][n] for n in SHEETS]]
+    plan = [SHEETS_ROOT + '/' + p for p in [SHEETS_RECORD] + list(c['files'].values())]
     if not apply:
         return {'route': 'aipm', 'changed': False, 'planned': plan}
     root.mkdir(parents=True, exist_ok=True)
     _write_new(root / SHEETS_RECORD, c)
-    for n in SHEETS:
+    for n in c['files']:
         _write_new(safe_path(root, c['files'][n]), {n: []})
     return {'route': 'aipm', 'changed': True, 'written': plan, 'outputs': outputs(layer)}
 
 
-def check(layer, err, warn=None):
-    """Errors of the light sheets (E_REGISTERS for the rows, E_LIGHT for the light rules). Returns the wbs summary."""
-    import validate_package as vp
+def add_stakeholders(layer, *, apply=False):
+    """Give an existing light box (kind aipm_light or aipm_sheets) the stakeholders sheet: the box record moves
+    to the latest registers contract and an empty Sheets/stakeholders.yaml is added. todo.yaml and wbs.yaml are not touched.
+    A record that differs from the expected one only by a provisional scope_id (pending:..., the Layer was registered
+    after the box was made) is taken as it is and the new record carries the scope_id of the intent (scope_id_updated).
+    The box is checked under the latest contract before anything is written (check with the new record, the sheet to add
+    read as empty), so a dry run and every stop write nothing. Stops when the record is not the expected one, when a
+    stakeholders.yaml that is not an empty one is already there outside the record, or when the latest contract finds
+    errors the box did not have (errors are compared by code, path and message, so a reworded message stops: the safe side).
+    A box that already fails keeps its errors and is still moved (pass_before / pass_after
+    say so). apply: the sheet is created exclusively, then the record is replaced in one step."""
+    import os
     layer = Path(layer).absolute()
     kind, q, saved = record(layer)
+    if kind is None:
+        raise ValueError('no AIPM light sheets in this Layer (add-stakeholders is for a light box; nothing written)')
+    raw = q.read_bytes()   # the record this run judged; the replace below is refused when the file is no longer this
+    if yaml.safe_load(raw) != saved:
+        raise ValueError('the box record changed while this ran; run again (nothing written)')
+    expected = expected_record(layer, kind, saved)
+    renumbered = None   # the box was made under a provisional scope_id (pending:...) and the Layer was registered later
+    if saved != expected:
+        only = [k for k in set(saved) | set(expected) if saved.get(k) != expected.get(k)]
+        if only == ['scope_id'] and isinstance(saved.get('scope_id'), str) and saved['scope_id'].startswith('pending:') \
+                and isinstance(expected.get('scope_id'), str) and not expected['scope_id'].startswith('pending:'):
+            renumbered = {'from': saved['scope_id'], 'to': expected['scope_id']}
+        else:
+            raise ValueError('light box record differs from the expected one (version, scope or files); nothing written')
+    latest = expected_record(layer, kind)
+    if 'stakeholders' not in latest['files']:
+        raise ValueError('the latest registers contract has no stakeholders sheet (nothing written)')
+    new = [n for n in latest['files'] if n not in saved['files']]
+    root = safe_path(layer, SHEETS_ROOT)
+    out = {'route': LIGHT if kind == LIGHT_KIND else 'aipm', 'kind': kind,
+           'from_version': saved['registers_contract_version'], 'to_version': latest['registers_contract_version']}
+    if renumbered:
+        out['scope_id_updated'] = renumbered   # the new record carries the scope_id of the intent
+    empty = lambda n: yaml.safe_dump({n: []}, allow_unicode=True, sort_keys=False)
+    target = safe_path(root, latest['files']['stakeholders'])
+    rel = lambda n: SHEETS_ROOT + '/' + latest['files'][n]
+    if not new:
+        if renumbered:   # a v5 box with a provisional scope_id: not this command's repair
+            raise ValueError('light box record differs from the expected one (scope_id is still provisional); nothing written')
+        if target.is_symlink() or (target.exists() and not target.is_file()):
+            raise ValueError(rel('stakeholders') + ' is not a regular file (nothing written)')
+        if target.is_file():
+            return {**out, 'changed': False, 'reason': 'the box already has the stakeholders sheet'}
+        if not apply:   # the sheet of a v5 box went missing: put the empty one back
+            return {**out, 'changed': False, 'planned': [rel('stakeholders')], 'repair': True}
+        with open(target, 'x', encoding='utf-8') as fh:   # exclusive, like the apply below
+            fh.write(empty('stakeholders'))
+        return {**out, 'changed': True, 'written': [rel('stakeholders')], 'repair': True}
+    leftover = []   # an empty sheet left by an apply that stopped before the record was replaced: ours, taken over
+    for n in new:
+        f = safe_path(root, latest['files'][n])
+        if f.is_symlink() or (f.exists() and not f.is_file()) or (f.is_file() and f.read_bytes() not in (b'', empty(n).encode('utf-8'))):   # 0 bytes: stopped between create and write
+            raise ValueError(rel(n) + ' is already there outside the box record; move it first (nothing written)')
+        if f.is_file():
+            leftover.append(n)
+
+    def found(record_=None, absent=()):
+        errs, warns = set(), set()
+        check(layer, lambda c, p_, m: errs.add((c, str(p_), m)), lambda c, p_, m: warns.add((c, str(p_), m)),
+              saved=record_, absent=absent)
+        return errs, warns
+    e0, w0 = found()
+    e1, w1 = found(latest, tuple(new))   # not yet written, or an empty (or 0-byte) one left by a stopped run: no rows to check
+    if e1 - e0:
+        raise ValueError('the box has new errors under registers contract ' + str(latest['registers_contract_version']) + ': ' +
+                         '; '.join(' '.join(e) for e in sorted(e1 - e0)[:3]) + ' (nothing written)')
+    plan = [SHEETS_ROOT + '/' + q.name] + [rel(n) for n in new]
+    out.update(pass_before=not e0, pass_after=not e1, errors_kept=len(e1 & e0), errors_resolved=len(e0 - e1),
+               new_warnings=[' '.join(w) for w in sorted(w1 - w0)],
+               note='bulk_light の取り消し（rollback）はこの箱では止まるようになる。intent の mode_init.outputs の sha256 は init 時の値のまま')
+    if not apply:
+        return {**out, 'changed': False, 'planned': plan}
+    tmp = q.with_name(q.name + '.tmp-add-stakeholders')
+    if tmp.exists() or tmp.is_symlink():
+        raise ValueError(SHEETS_ROOT + '/' + tmp.name + ' is left from another run (or one is running now); remove it after checking, then run again (nothing written)')
+    if q.read_bytes() != raw:
+        raise ValueError('the box record changed while this ran; run again (nothing written)')
+    for n in new:
+        f = safe_path(root, latest['files'][n])
+        if n not in leftover:
+            with open(f, 'x', encoding='utf-8') as fh:   # exclusive: never over another file
+                fh.write(empty(n))
+        elif f.read_bytes() == b'':
+            f.write_text(empty(n))
+    mine = False
+    try:
+        with open(tmp, 'x', encoding='utf-8') as fh:
+            mine = True
+            fh.write(yaml.safe_dump(latest, allow_unicode=True, sort_keys=False))
+        if q.read_bytes() != raw:
+            raise ValueError('the box record changed while this ran; the empty sheet is in place, the record is as the other writer left it; run again')
+        os.replace(tmp, q)   # one step: a reader sees the old record or the new one
+        mine = False
+    finally:
+        if mine and tmp.exists():
+            tmp.unlink()
+    return {**out, 'changed': True, 'written': plan, 'outputs': outputs(layer)}
+
+
+def check(layer, err, warn=None, saved=None, absent=()):
+    """Errors of the light sheets (E_REGISTERS for the rows, E_LIGHT for the light rules). Returns the wbs summary.
+    saved / absent (add_stakeholders only): check the box as it would be under this record, the extra sheets named in
+    absent not yet written (an empty sheet has no errors, so they are skipped)."""
+    import validate_package as vp
+    layer = Path(layer).absolute()
+    kind, q, on_disk = record(layer)
+    saved = on_disk if saved is None else saved
     expected = expected_record(layer, kind, saved)
     if saved != expected:
         err('E_LIGHT', SHEETS_ROOT + '/' + q.name, 'light box record differs from the expected one (version, scope or files)')
         return None
     try:
-        _, rc, files = contract(layer)
+        _, rc, files = contract(layer, saved)
     except ValueError as ex:
         err('E_REGISTERS', 'registers_contract', str(ex))
         return None
@@ -217,6 +332,10 @@ def check(layer, err, warn=None):
 
     for n in SHEETS:
         vp.check_list(rc['files'][n], safe, err, warn, {})
+    for n in extra_sheets(rc):   # stakeholders (contract v5)
+        if n in absent:
+            continue
+        vp.check_stakeholders(rc['files'][n], safe, err, warn)
     rows = {}
     for n in SHEETS:
         try:
@@ -281,7 +400,7 @@ def validate(layer):
                     lambda c, p, m: warnings.append({'code': c, 'path': str(p), 'message': m}))
     return {'pass': not errors, 'route': LIGHT, 'scope_id': intent(layer).get('scope_id'), 'checked_documents': 0,
             'errors': errors, 'warnings': warnings, 'wbs_summary': summary,
-            'limits': ['AIPM ライトモード: only Sheets/todo.yaml and Sheets/wbs.yaml are checked (no 19 documents)']}
+            'limits': ['AIPM ライトモード: only the sheets of the light box (Sheets/todo.yaml, Sheets/wbs.yaml and, from registers contract v5, Sheets/stakeholders.yaml) are checked (no 19 documents)']}
 
 
 def switch_ready(layer):

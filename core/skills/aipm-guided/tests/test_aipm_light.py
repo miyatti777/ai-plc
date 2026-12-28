@@ -30,9 +30,9 @@ class Light(unittest.TestCase):
         layer=self.layer();r=package.init(layer)
         self.assertEqual((r['route'],r['created']),('aipm-light',True))
         files=sorted(p.name for p in (layer/'Sheets').iterdir())
-        self.assertEqual(files,['format_contract.yaml','todo.yaml','wbs.yaml'])   # no 19 documents, issues, hypotheses, roadmap
+        self.assertEqual(files,['format_contract.yaml','stakeholders.yaml','todo.yaml','wbs.yaml'])   # no 19 documents, issues, hypotheses, roadmap (stakeholders: contract v5)
         self.assertEqual(package.load(layer/'Sheets/todo.yaml'),{'todo':[]});self.assertEqual(package.load(layer/'Sheets/wbs.yaml'),{'wbs':[]})
-        self.assertEqual([o['path'] for o in r['outputs']],['Sheets/format_contract.yaml','Sheets/todo.yaml','Sheets/wbs.yaml'])
+        self.assertEqual([o['path'] for o in r['outputs']],['Sheets/format_contract.yaml','Sheets/todo.yaml','Sheets/wbs.yaml','Sheets/stakeholders.yaml'])
         before=inventory(layer);again=package.init(layer)
         self.assertFalse(again['created']);self.assertEqual(before,inventory(layer))   # never overwrites
         v=validate_package.validate(layer/'Sheets',layer=layer);self.assertTrue(v['pass'],v);self.assertEqual(v['route'],'aipm-light')
@@ -98,11 +98,11 @@ class Light(unittest.TestCase):
     def test_add_sheets_to_an_aipm_layer_without_registers(self):
         layer=self.base/'A';root,c=base.fixture(layer);self.assertNotIn('registers_contract_version',c)   # nested_v1: the package is Documents/aipm_project, Sheets/ is new
         before=inventory(layer)
-        plan=light.add_sheets(layer);self.assertEqual(before,inventory(layer));self.assertEqual(plan['planned'],['Sheets/light_sheets.yaml','Sheets/todo.yaml','Sheets/wbs.yaml'])
+        plan=light.add_sheets(layer);self.assertEqual(before,inventory(layer));self.assertEqual(plan['planned'],['Sheets/light_sheets.yaml','Sheets/todo.yaml','Sheets/wbs.yaml','Sheets/stakeholders.yaml'])
         done=light.add_sheets(layer,apply=True);self.assertTrue(done['changed'])
         after=inventory(layer)
         self.assertEqual({k:v for k,v in after.items() if k in before},before)   # the aipm package is unchanged
-        self.assertEqual(sorted(set(after)-set(before)),['Sheets/light_sheets.yaml','Sheets/todo.yaml','Sheets/wbs.yaml'])
+        self.assertEqual(sorted(set(after)-set(before)),['Sheets/light_sheets.yaml','Sheets/stakeholders.yaml','Sheets/todo.yaml','Sheets/wbs.yaml'])
         v=validate_package.validate(root,layer=layer);self.assertTrue(v['pass'],v['errors']);self.assertIn('light_sheets_summary',v)
         self.assertEqual(ops.run(layer,'check')['light'],'aipm_sheets')
         self.assertTrue(ops.run(layer,'todo.add',self.inp(layer,'t.yaml',{'title':'合成'}),apply=True)['applied'])
@@ -120,10 +120,10 @@ class Light(unittest.TestCase):
         it['work_style']='aipm';it['aipm']={'registers':True,'layout':'sheets_v1','project_id':'light','program_id':'Sample','date':'2026-10-07'}
         base.write_yaml(layer/'intent.yaml',it)
         r=package.init(layer)
-        self.assertTrue(r['created']);self.assertEqual(r['adopted_light_sheets'],['Sheets/todo.yaml','Sheets/wbs.yaml'])
+        self.assertTrue(r['created']);self.assertEqual(r['adopted_light_sheets'],['Sheets/todo.yaml','Sheets/wbs.yaml','Sheets/stakeholders.yaml'])
         self.assertEqual((layer/'Sheets/todo.yaml').read_bytes(),kept)   # the sheet becomes part of the registers as it is
         for n in ('issues.yaml','hypotheses.yaml','roadmap.yaml','project_init.yaml','README.md'):self.assertTrue((layer/'Sheets'/n).is_file(),n)
-        self.assertEqual(package.load(layer/'Sheets/format_contract.yaml')['registers_contract_version'],4)
+        self.assertEqual(package.load(layer/'Sheets/format_contract.yaml')['registers_contract_version'],8)
         self.assertTrue((layer/'Context/aipm_light_retired/format_contract.yaml').is_file())
 
     def test_switch_failure_moves_nothing(self):
@@ -156,7 +156,7 @@ class Light(unittest.TestCase):
         light.add_sheets(layer,apply=True)
         after=inventory(layer)
         self.assertEqual({k:v for k,v in after.items() if k in before},before)
-        self.assertEqual(sorted(set(after)-set(before)),['Sheets/light_sheets.yaml','Sheets/todo.yaml','Sheets/wbs.yaml'])
+        self.assertEqual(sorted(set(after)-set(before)),['Sheets/light_sheets.yaml','Sheets/stakeholders.yaml','Sheets/todo.yaml','Sheets/wbs.yaml'])
         errs=[e for e in validate_package.validate(root,layer=layer,phase='prearchive')['errors'] if e['code'] in ('E_LIGHT','E_REGISTERS')]
         self.assertEqual(errs,[])
         it=package.load(layer/'intent.yaml');it['aipm']['registers']=True;base.write_yaml(layer/'intent.yaml',it)

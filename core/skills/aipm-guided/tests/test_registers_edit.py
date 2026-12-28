@@ -57,7 +57,7 @@ class Flow_(Base):
         out=rex.redit_apply(layer,apply=True,approval_ref='chat:synthetic');self.assertEqual(out['written'],['hypotheses','issues','roadmap','todo','wbs'])
         m=package.load(root/'manifest.yaml');e=m['register_edits'][0]
         self.assertEqual((e['edit'],e['base_version'],e['list_digest']),(1,1,lst['digest']));self.assertEqual(e['judgments'][0]['thread'],'thread-synthetic')
-        self.assertEqual(e['registers_sha256'],{k:sha(root/(k+'.yaml')) for k in REGS})
+        self.assertEqual(e['registers_sha256'],{k:sha(root/(k+'.yaml')) for k in (*REGS,'stakeholders','questions','mvps')})   # contract v5 / v7 / v8: every sheet of the box
         for k in m0:self.assertEqual(m[k],m0[k],k)   # applies, records, receipts, evidence: the same
         self.assertEqual({k:v for k,v in tr.state(root).items() if not k.endswith('.yaml') or '/' in k},docs);self.assertEqual(tr.state(self.repo/'Stock'),stock)
         h=package.load(root/'hypotheses.yaml');self.assertIn(MEMO,next(r for r in h['hypotheses'] if r['id']=='H1')['sources'])
@@ -190,6 +190,14 @@ class Pairs_and_back(Base):
         with self.assertRaisesRegex(ValueError,'registers changed after edit'):rex.redit_revert(layer,apply=True,approval_ref='s')
         self.assertEqual(tr.state(root),box)
         ok,errs,w=self.final(layer,root);self.assertIn('W_REDIT',w)   # a change outside redit is a warning only
+    def test_revert_refuses_after_the_stakeholders_sheet_changed(self):
+        """Contract v5: the stakeholders sheet is in the backup, so it is in the check too."""
+        layer,root=self.box('rs');rex.redit(layer,self.inp(layer,self.EDITS[:1]),apply=True);self.adopt(layer);rex.redit_apply(layer,apply=True,approval_ref='s')
+        ok,errs,w=self.final(layer,root);self.assertNotIn('W_REDIT',w)   # nothing changed outside redit: no warning
+        write_yaml(root/'stakeholders.yaml',{'stakeholders':[{'id':'S1','name':'架空 太郎','role':'決裁者','status':'active'}]});box=tr.state(root)
+        with self.assertRaisesRegex(ValueError,'registers changed after edit'):rex.redit_revert(layer,apply=True,approval_ref='s')
+        self.assertEqual(tr.state(root),box)   # the hand edit is kept
+        ok,errs,w=self.final(layer,root);self.assertIn('W_REDIT',w)
 
 class Ops_and_validate(Base):
     def test_pm_writes_stop_in_a_saved_box_but_judgement_and_state_ops_stay(self):
@@ -213,6 +221,11 @@ class Ops_and_validate(Base):
                 write_yaml(root/'manifest.yaml',m)
 
 class CLI(Base):
+    def test_the_reply_from_the_standard_input(self):
+        layer,root=self.box('ci');inp=self.inp(layer,[self.EDITS[3]]);rex.redit(layer,inp,apply=True);lst=rex.redit_list(layer)
+        words='修正: 1 は「`date` と $HOME と "引用" を残す」に直す'
+        with mock.patch('sys.stdin',__import__('io').StringIO(words+'\n')):code,out=tr.run_cli('redit-judge','--layer',str(layer),'--list',lst['digest_short'],'--quote','-','--at',now(),'--thread','t')
+        self.assertEqual(code,0,out);j=[p['judgment']['quote'] for p in rex.proposals(layer)];self.assertEqual(j,[words])   # as it was said, nothing run by a shell
     def test_cli(self):
         layer,root=self.box('cl');inp=self.inp(layer,self.EDITS[:2])
         code,out=tr.run_cli('redit','--layer',str(layer),'--input',inp,'--apply');self.assertEqual(code,0,out)
@@ -221,8 +234,8 @@ class CLI(Base):
         code,out=tr.run_cli('redit-apply','--layer',str(layer),'--apply','--approval-ref','s');self.assertEqual(code,0,out)
         code,out=tr.run_cli('redit-revert','--layer',str(layer));self.assertEqual(code,0,out);self.assertFalse(out['apply'])
 
-class ReviewFixesT004(Base):
-    """review: the write binds the content the person adopted; new rows that would fail the check after
+class RowChecks(Base):
+    """The write binds the content the person adopted; new rows that would fail the check after
     writing stop or get the same defaults as pm-; pm- stop reasons name what redit can and cannot do."""
     def test_a_proposal_changed_after_adoption_is_not_written(self):
         layer,root=self.box('cg');rex.redit(layer,self.inp(layer,[self.EDITS[3]]),apply=True);self.adopt(layer)
@@ -250,7 +263,7 @@ class ReviewFixesT004(Base):
         self.assertIn('一覧に書かない',r['issue.propose']);self.assertIn('package.py judge',r['hypothesis.propose'])
         self.assertIn('今は redit で足せない',r['todo.link']);self.assertIn('parent',r['issue.split']);self.assertIn('redit-apply',r['todo.add'])
 
-class ReviewFixesT004b(Base):
+class RowChecksB(Base):
     """A later 差し戻し stops an adopted proposal not written yet; references of a new row are checked."""
     def test_send_back_after_revert_is_not_written(self):
         layer,root=self.box('sb');rex.redit(layer,self.inp(layer,[self.EDITS[3]]),apply=True);self.adopt(layer)
@@ -274,7 +287,7 @@ class ReviewFixesT004b(Base):
         rex.redit_apply(layer,apply=True,approval_ref='s');h=package.load(root/'hypotheses.yaml')['hypotheses'][-1]
         self.assertNotIn('priority',h);self.assertEqual(self.final(layer,root)[:2],(True,[]))
 
-class ReviewFixesT004c(Base):
+class RowChecksC(Base):
     """The wbs evidence and the box's contract are checked at the proposal; a revert keeps a record of the
     write's approval and the revert's; malformed new rows stop; the list that matches the proposals now is the one judged."""
     def test_wbs_evidence_is_checked_at_the_proposal(self):
@@ -301,7 +314,7 @@ class ReviewFixesT004c(Base):
                       ({'op':'add_row','register':'wbs','row_data':{'deliverable':'d','exit_criteria':'e','owner':'[unknown]','status':'draft','schedule':{'forecast':'2026-12'}}},'must be a map')):
             with self.assertRaisesRegex(ValueError,msg):rex.redit(layer,self.inp(layer,[e]))
 
-class ReviewFixesT004d(Base):
+class RowChecksD(Base):
     """Unquoted YAML dates, undecided references, the list chosen by the proposals now."""
     def test_unquoted_dates_become_text(self):
         layer,root=self.box('ud');(layer/'Context/d.yaml').write_text('source: {kind: document, ref: synthetic}\nedits:\n- {op: add_row, register: issues, row_data: {question: "q?", priority: high, due: 2026-11-30}}\n- {op: add_row, register: wbs, row_data: {deliverable: d, exit_criteria: e, owner: "[unknown]", status: draft, schedule: {forecast: {start: 2026-11-01, end: 2026-11-30}}}}\n')
@@ -320,7 +333,7 @@ class ReviewFixesT004d(Base):
         rex.redit_revert(layer,apply=True,approval_ref='s')
         rex.redit_apply(layer,apply=True,approval_ref='s2');self.assertEqual(len(package.load(root/'manifest.yaml')['register_edits']),1)   # L1 matches again
 
-class ReviewFixesT004e(Base):
+class RowChecksE(Base):
     """Value types that would fail the check after writing stop at the proposal; the reply is in the list."""
     def test_types_stop_at_the_proposal(self):
         layer,root=self.box('ty')
@@ -399,5 +412,39 @@ class Fill(Base):
         self.assertEqual(package.load(root/'issues.yaml')['issues'][0]['due'],'2026-11-15');self.assertEqual(self.final(layer,root)[:2],(True,[]))
         rex.redit_revert(layer,apply=True,approval_ref='s');self.assertEqual({k:sha(root/(k+'.yaml')) for k in REGS},before)
         rex.redit_apply(layer,apply=True,approval_ref='s2');self.assertEqual(package.load(root/'issues.yaml')['issues'][0]['due'],'2026-11-15')
+
+    def test_stakeholder_ops_write_until_the_box_is_saved(self):
+        """stakeholder.add / update write an unsaved registers box and stop in a saved one (redit has no stakeholders yet)."""
+        import ops
+        layer,root=self.box('skn',saved=False);q=root/'stakeholders.yaml'
+        write_yaml(layer/'Context/a.yaml',{'name':'架空 太郎'})
+        self.assertTrue(ops.run(layer,'stakeholder.add','Context/a.yaml',apply=True)['applied']);self.assertEqual([r['id'] for r in package.load(q)['stakeholders']],['S1'])
+        self.assertEqual([e for e in validate_package.validate(root,phase='prearchive',layer=layer)['errors'] if e['code']=='E_REGISTERS'],[])
+        layer,root=self.box('sks');q=root/'stakeholders.yaml';raw=q.read_bytes()
+        for name,d in (('stakeholder.add',{'name':'架空 花子'}),('stakeholder.update',{'id':'S1','role':'窓口'})):
+            write_yaml(layer/'Context/h.yaml',d);held=ops.run(layer,name,'Context/h.yaml',apply=True)
+            self.assertEqual((held['route'],held['pass']),('held',False));self.assertIn('保存済み',held['reason']);self.assertIn('ステークホルダー',held['reason'])
+        self.assertEqual(q.read_bytes(),raw);self.assertEqual(ops.run(layer,'stakeholder.list')['count'],0)
+
+    def test_stakeholders_beside_a_saved_box(self):
+        """a saved box of an older contract gets the sheet beside its registers; stakeholder ops write it, the saved registers stay closed."""
+        import ops, side_sheet
+        real=package.registers_contract_path;package.registers_contract_path=lambda v=None:real(4 if v is None else v)
+        try:layer,root=self.box('sb')
+        finally:package.registers_contract_path=real
+        self.assertEqual(package.build_contract(layer)['registers_contract_version'],4);self.assertTrue(rex.saved_versionable(layer))
+        before=tr.state(root);stock=tr.state(self.repo/'Stock');final=self.final(layer,root)
+        out=side_sheet.add(layer,apply=True);self.assertTrue(out['changed'])
+        self.assertEqual({k:v for k,v in tr.state(root).items() if k in before},before);self.assertEqual(self.final(layer,root),final)
+        write_yaml(layer/'Context/a.yaml',{'name':'架空 太郎'})
+        self.assertTrue(ops.run(layer,'stakeholder.add','Context/a.yaml',apply=True)['applied'])   # not one of the saved registers
+        write_yaml(layer/'Context/t.yaml',{'title':'synthetic'});self.assertEqual(ops.run(layer,'todo.add','Context/t.yaml',apply=True)['route'],'held')
+        self.assertEqual(self.final(layer,root),final);self.assertEqual(tr.state(self.repo/'Stock'),stock)
+        rex.redit(layer,self.inp(layer,[{'op':'append','register':'issues','row':'I1','field':'sources','values':[MEMO]}]),apply=True);self.adopt(layer)
+        rex.redit_apply(layer,apply=True,approval_ref='s')
+        m=package.load(root/'manifest.yaml')['register_edits'][-1];self.assertNotIn('stakeholders',m['registers_sha256']);self.assertFalse((layer/m['backup']/'stakeholders.yaml').exists())   # no hash, no backup
+        write_yaml(layer/'Context/b.yaml',{'name':'架空 花子'});self.assertTrue(ops.run(layer,'stakeholder.add','Context/b.yaml',apply=True)['applied'])
+        rex.redit_revert(layer,apply=True,approval_ref='s')   # redit goes on and leaves the sheet alone, also after a row was added
+        self.assertEqual([r['name'] for r in package.load(root/'stakeholders.yaml')['stakeholders']],['架空 太郎','架空 花子'])
 
 if __name__=='__main__':unittest.main()

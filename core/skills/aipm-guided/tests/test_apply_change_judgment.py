@@ -165,6 +165,15 @@ class Changes(arc.Base):
         self.assertEqual(out['route'],'held');self.assertIn('register',out['reason'])
 
 class CLI(arc.Base):
+    def test_the_reply_from_the_standard_input(self):
+        import io
+        from unittest import mock
+        layer,root,target=self.registered('cs');package.clone(layer);changes.change(layer,Changes.candidate(self,layer,root,drafts=False),apply=True);lst=changes.change_list(layer)
+        words='修正: 1 は `date` と $HOME と "引用" を残す'
+        for given,code_ in (('\n',1),(words+'\n',0)):   # an empty input is no reply
+            with mock.patch('sys.stdin',io.StringIO(given)):code,out=tr.run_cli('judge-change','--layer',str(layer),'--list',lst['digest_short'],'--quote','-','--at',now())
+            self.assertEqual(code,code_,out)
+        self.assertEqual([p['judgment']['quote'] for p in changes.proposals(layer)],[words])
     def test_change_list_and_judge_from_the_command_line(self):
         layer,root,target=self.registered('cli');package.clone(layer);inp=Changes.candidate(self,layer,root,drafts=False)
         code,out=tr.run_cli('change','--layer',str(layer),'--input',inp);self.assertEqual(code,0,out);self.assertFalse(out['apply'])

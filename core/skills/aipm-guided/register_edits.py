@@ -13,7 +13,8 @@ from pathlib import Path
 import yaml
 import changes
 from package import load, safe_path, sha, slug, build_contract, FLAT_LAYOUTS
-from ops import _next_id, _registers_problems, _files
+from ops import _next_id, _registers_problems, _files as _ops_files
+def _files(layer):return _ops_files(layer,beside=False)   # a stakeholders sheet placed beside the registers is not one of them (no backup, no hash, no revert)
 
 CHANGES='Context/aipm_changes'
 REGISTERS=('issues','hypotheses','todo','wbs','roadmap')
@@ -66,6 +67,15 @@ def saved_versionable(layer):
     try:layer,c,root,m,saved,versionable,files=state(layer)
     except Exception:return False
     return saved and versionable
+def saved(layer):
+    """A saved (archived) box of any form. Raises when the box cannot be read."""
+    return state(layer)[4]
+def unreadable(layer):
+    """Why the box cannot be read as saved or not saved (a broken manifest.yaml, ...), or None. The callers that write stop on it:
+    saved_versionable alone answers False for such a box."""
+    try:state(layer)
+    except Exception as ex:return '箱の保存の記録（manifest.yaml など）を読めない（'+type(ex).__name__+'）'
+    return None
 
 # ---- proposals ----
 def _rfiles(layer):
@@ -408,7 +418,7 @@ def redit_apply(layer,*,apply=False,approval_ref=None):
             if j not in judg:judg.append(j)
         m.setdefault('register_edits',[]).append({'edit':n,'at':_now(),'approval_ref':approval_ref,
             'base_version':(m.get('applies') or [{}])[-1].get('version') if m.get('applies') else None,'list_digest':P['list']['digest'],
-            'judgments':judg,'changes':P['changed'],'registers_sha256':{k:sha(files[k]) for k in REGISTERS},'backup':str(bdir.relative_to(layer))})
+            'judgments':judg,'changes':P['changed'],'registers_sha256':{k:sha(files[k]) for k in files},'backup':str(bdir.relative_to(layer))})
         mq.write_text(_dump(m));(bdir/'applied_manifest.sha256').write_text(sha(mq)+'\n')
         for p in P['adopted']:
             f=safe_path(layer,CHANGES+'/'+p['id']+'.yaml');props_old[f]=(f.read_bytes(),f.stat().st_mtime_ns)
@@ -432,7 +442,7 @@ def redit_revert(layer,*,apply=False,approval_ref=None):
     if not edits:raise ValueError('no registers edit to revert (nothing written)')
     last=edits[-1];bdir=safe_path(layer,last.get('backup') or '-');mq=root/'manifest.yaml'
     if not (bdir/'manifest.yaml').is_file():raise ValueError('the backup of edit '+str(last['edit'])+' is missing (nothing written)')
-    if {k:sha(files[k]) for k in REGISTERS}!=last.get('registers_sha256'):raise ValueError('the registers changed after edit '+str(last['edit'])+' (judge / resolve / todo.move or by hand); revert would lose it (nothing written)')
+    if {k:sha(files[k]) for k in files}!=last.get('registers_sha256'):raise ValueError('the registers changed after edit '+str(last['edit'])+' (judge / resolve / todo.move or by hand); revert would lose it (nothing written)')
     mark=bdir/'applied_manifest.sha256'
     if not mark.is_file() or mark.read_text().strip()!=sha(mq):raise ValueError('the manifest changed after edit '+str(last['edit'])+'; revert would drop it (nothing written)')
     ids=[x['id'] for x in last['changes']]

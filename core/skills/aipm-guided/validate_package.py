@@ -624,6 +624,26 @@ def validate(package, phase="final", layer=None, stock_runtime=None, stock_root=
     issues_summary=None;reg_out={}
     if 'registers_contract_version' in contract:issues_summary=check_registers(contract,safe,validation,err,LAYER,warn,reg_out)
     if 'register_edits' in manifest:check_register_edits(manifest,contract,safe,err,warn)
+    if 'registers_contract_version' in contract and LAYER is not None:   # the stakeholders sheet placed beside the registers of an older contract
+        import side_sheet
+        side=side_sheet.check(LAYER,contract,safe,err,warn,check_stakeholders)
+        if side:reg_out['stakeholders_beside']=side
+        import questions   # the question sheet placed beside the registers of a contract without it (v6 and older)
+        def _beside_questions(qspec,qsafe,qerr,qwarn):
+            try:
+                hs=registers_layout(contract,load(registers_contract_path(contract.get('registers_contract_version'))))['files']['hypotheses'];hq=safe(hs['path']);hd=load(hq) if hq is not None and hq.is_file() else None
+            except Exception:hd=None
+            questions.check(qspec,qsafe,qerr,qwarn,hd.get('hypotheses') if isinstance(hd,dict) and isinstance(hd.get('hypotheses'),list) else None,LAYER)
+        qside=side_sheet.check(LAYER,contract,safe,err,warn,_beside_questions,sheet='questions')
+        if qside:reg_out['questions_beside']=qside
+        import mvps   # the MVP sheet placed beside the registers of a contract without it (v7 and older)
+        def _beside_mvps(mspec,msafe,merr,mwarn):
+            try:
+                own=registers_layout(contract,load(registers_contract_path(contract.get('registers_contract_version'))))['files'];hq=safe(own['hypotheses']['path']);hd=load(hq) if hq is not None and hq.is_file() else None
+            except Exception:own={};hd=None
+            mvps.check(mspec,msafe,merr,mwarn,hd.get('hypotheses') if isinstance(hd,dict) and isinstance(hd.get('hypotheses'),list) else None,LAYER,mvps.box_question_sheet(LAYER,own,safe))
+        mside=side_sheet.check(LAYER,contract,safe,err,warn,_beside_mvps,sheet='mvps')
+        if mside:reg_out['mvps_beside']=mside
     if light_kind == light.SHEETS_KIND and 'registers_contract_version' not in contract:reg_out['light_sheets_summary']=light.check(LAYER,err,warn)   # the two sheets added to an aipm Layer
     return {'pass':not errors,'scope_id':contract['scope_id'],'source_commit':contract['reviewed_commit'],'validation_phase':phase,'checked_documents':len(actual),'errors':errors,'warnings':warnings,**({'issues_summary':issues_summary} if issues_summary is not None else {}),**reg_out,'limits':['Static Markdown/Mermaid structure and references; no Viewer rendering E2E','Human understanding/new usability/general productivity not measured']}
 
@@ -742,6 +762,33 @@ def knot_problems(spec,r):
         if re.fullmatch(r'[IH]\d+',t) or any(re.fullmatch(p,t) for p in kn['source_recommended']):continue
         warns.append('source '+t+' is neither a backlog Txxx nor a Documents/ file of this Layer')
     return errs,warns
+
+def check_stakeholders(spec,safe,err,warn=None):
+    """Stakeholders sheet (registers contract v5): the common row checks of check_list, then unknown keys, the
+    value lists (category, influence), one-string text fields, updated_on as a real date and sources as a list of strings.
+    Older contracts have no such file, so their packages never reach this."""
+    check_list(spec,safe,err,warn,{})
+    q=safe(spec['path'])
+    if q is None or not q.is_file():return
+    try:data=load(q)
+    except Exception:return
+    rows=data.get(spec['list_key']) if isinstance(data,dict) else None
+    if not isinstance(rows,list):return
+    for r in rows:
+        if not isinstance(r,dict) or not isinstance(r.get('id'),str) or not re.fullmatch(spec['id_pattern'],r['id']):continue
+        rl=spec['path']+'#'+r['id']
+        extra=[k for k in r if k not in spec['required'] and k not in spec['optional']]
+        if extra:err('E_REGISTERS',rl,'unknown key: '+','.join(map(str,extra)))
+        for k in ('category','influence'):
+            if r.get(k) is not None and r[k] not in spec[k]:err('E_REGISTERS',rl,k+' must be one of '+', '.join(spec[k]))
+        for k in spec.get('text_fields',[]):
+            if r.get(k) is not None and not isinstance(r[k],str):err('E_REGISTERS',rl,k+' must be a string')
+        u=r.get('updated_on')
+        if u is not None:
+            s_=u.date().isoformat() if isinstance(u,datetime) else u.isoformat() if isinstance(u,date) else u
+            if not isinstance(s_,str) or not re.fullmatch(spec['updated_on'],s_) or _as_date(s_) is None or _as_date(s_).isoformat()!=s_:err('E_REGISTERS',rl,'updated_on must be a real date YYYY-MM-DD')
+        src=r.get('sources')
+        if src is not None and (not isinstance(src,list) or any(not isinstance(v,str) or not v.strip() for v in src)):err('E_REGISTERS',rl,'sources must be a list of strings')
 
 def check_list(spec,safe,err,warn=None,ids=None):
     """Minimal required-key check for issues/todo/wbs/roadmap."""
@@ -970,7 +1017,7 @@ def check_sources(rc,safe,err,warn,layer):
     if not spec:return
     pat=next((f['pattern'] for f in spec.get('source_formats',[]) if isinstance(f,dict) and f.get('pattern')),None)
     repo=_repo_root(layer);lay=Path(layer).absolute() if layer is not None else None
-    for name,key in (('issues','issues'),('hypotheses','hypotheses')):
+    for name,key in (('issues','issues'),('hypotheses','hypotheses'))+((('questions','questions'),) if 'questions' in rc['files'] else ())+((('mvps','mvps'),) if 'mvps' in rc['files'] else ()):   # questions: contract v7, mvps: contract v8
         fs=rc['files'][name]
         if 'sources' not in fs.get('optional',[]):continue
         q=safe(fs['path'])
@@ -1124,6 +1171,21 @@ def check_registers(contract,safe,validation,err,layer=None,warn=None,out=None):
     rc=registers_layout(contract,load(rc_path));spec=rc['files']['hypotheses'];js=spec['judgement']   # sheets_v1: no registers/ folder
     ids={'hypotheses':list_ids(rc['files']['hypotheses'],safe,'hypotheses'),'issues':list_ids(rc['files']['issues'],safe,'issues')}
     for name in ('issues','todo','wbs','roadmap'):check_list(rc['files'][name],safe,err,warn,ids)
+    if 'stakeholders' in rc['files']:check_stakeholders(rc['files']['stakeholders'],safe,err,warn)   # contract v5
+    if 'questions' in rc['files']:   # contract v7: the question sheet has its own checks (keep instead of status)
+        import questions
+        hq=safe(spec['path'])
+        try:hd=load(hq) if hq is not None and hq.is_file() else None
+        except Exception:hd=None
+        questions.check(rc['files']['questions'],safe,err,warn,hd.get('hypotheses') if isinstance(hd,dict) and isinstance(hd.get('hypotheses'),list) else None,layer)
+    if 'mvps' in rc['files']:   # contract v8: the MVP sheet has its own checks (two top-level lists, and a cross-check that also reads the question sheet)
+        import mvps
+        hq=safe(spec['path'])
+        try:hd=load(hq) if hq is not None and hq.is_file() else None
+        except Exception:hd=None
+        qq=safe(rc['files']['questions']['path']) if 'questions' in rc['files'] else None
+        mvps.check(rc['files']['mvps'],safe,err,warn,hd.get('hypotheses') if isinstance(hd,dict) and isinstance(hd.get('hypotheses'),list) else None,layer,
+                   ('none',None) if 'questions' not in rc['files'] else ('unreadable',None) if qq is None else mvps.question_sheet(qq))
     summary=check_resolution(rc,safe,err,warn,layer,contract)
     wsum=check_plan_lists(rc,safe,err,warn,layer)
     check_sources(rc,safe,err,warn,layer)

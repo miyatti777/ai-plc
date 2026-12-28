@@ -29,7 +29,10 @@ def old_generic_registers(c):
     drafts={'issues':{'charter':{'change_conditions':[unk],'exit_conditions':[unk]},'issues':[{'id':'I1','question':unk+' 決めるべき問い（Goal と Context から下書きする）','status':'open','priority':unk,'owner':unk,'due':'undecided'}]},
             'hypotheses':{'hypotheses':[{'id':'H1','kind':'opportunity','claim':'[hypothesis] '+unk+' 調査前の Opportunity 仮説（Goal と Context から下書きする）','status':'unknown'}]},
             'todo':{'todo':[]},'wbs':{'wbs':wbs},
-            'roadmap':{'roadmap':[{'id':'MS1','milestone':unk+' 最初の関係者提示','period':'undecided','status':'draft'}]}}
+            'roadmap':{'roadmap':[{'id':'MS1','milestone':unk+' 最初の関係者提示','period':'undecided','status':'draft'}]},
+            'stakeholders':{'stakeholders':[]},   # contract v5
+            'questions':{'questions':[]},   # contract v7
+            'mvps':{'mvps':[]}}   # contract v8
     return {rc['files'][k]['path']:yaml.safe_dump(v,allow_unicode=True,sort_keys=False) for k,v in drafts.items()}
 
 def new_layer(base,name,registers=True,course='document_based/single_persona'):
@@ -111,7 +114,7 @@ class BriefAndNote(unittest.TestCase):
         code,brief=run_cli('init','--layer',str(brief_layer),'--brief');self.assertEqual(code,0)
         self.assertIn('contract',full);self.assertNotIn('contract',brief)
         self.assertEqual(brief['outputs'],full['outputs']);self.assertEqual(brief['registers'],full['registers'])
-        self.assertEqual(brief['contract_version'],full['contract']['version']);self.assertEqual(brief['registers_contract_version'],4)
+        self.assertEqual(brief['contract_version'],full['contract']['version']);self.assertEqual(brief['registers_contract_version'],8)
         self.assertEqual(set(brief),{'route','created','package','state','required_documents','registers','outputs','note','contract_version','registers_contract_version'})
         same=new_layer(self.base,'same');self.assertEqual(json.loads(json.dumps(package.init(same),ensure_ascii=False)),{**full,'package':str(same/pkg_of(same))})
         code,again=run_cli('init','--layer',str(brief_layer),'--brief');self.assertEqual((again['created'],sorted(again['outputs'],key=str)),(False,sorted(brief['outputs'],key=str)));self.assertNotIn('contract',again)

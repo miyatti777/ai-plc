@@ -239,7 +239,7 @@ git pull             # 最新の版を取ってくる（失敗したら git stat
 - **`init_db.py` を手で実行するとき**は `--allow-production` を付けます
 - **Notion と同期している人**は、同期の前に移行が要ります（[CHANGELOG.md](CHANGELOG.md) の「DB の道具」）
 - **Registry ビューアを手でコピーしている人**は、古い `<プロジェクト>/.claude/db/registry_viewer` を消してから `experimental/registry-viewer` をコピーし直します（0.3.0-alpha から閲覧専用。v2.2.0〜。答え待ちの質問と片づける候補の表示は 0.4.0-alpha、v2.8.0〜。状態ごとの列は 0.5.0-alpha、v2.9.0〜）
-- **増えるもの:** 日次の入口 `/ppm`・`/ppm-plan`・`/ppm-status`・`/ppm-capture`・`/ppm-update`・`/ppm-close`・`/ppm-todo` と `ppm-inflight`（v2.4.0〜。TODO の一覧を使う人だけが呼びます。呼ばなければ何も変わりません。例外として v2.8.0 から、TODO の一覧に待ちの節があると、AI が答えを待って止まるときに質問を1行入れ、答えが届くと消します。止め方は CHANGELOG の 2.8.0 の「上げ方」）、PPM スキル `ppm-collection`・`ppm-scan`・`ppm-pmo`（v2.3.0〜）と `ppm-consult`・`ppm-business`・`ppm-portfolio`・`ppm-apply`（v2.9.0〜）、`plc-arena-idea`・`plc-reflect`・`plc-meeting`・`plc-local`・`plc-flow`・`codex-troubleshoot`・`oss-leak-check`（v2.9.0〜。どれも頼んだときか、設定したときだけ動きます。`ppm-business` は、業務プロジェクトの表と文書の置き場がある環境では `/ppm-close` の最後にも動きます）、ビューア `experimental/backlog-live`・`experimental/yaml-viewer`（v2.1.0〜。手でコピーして使います）。`tools/BacklogLive/server.py` を置いたプロジェクトでは、Stage の実行中に対象 Layer の画面を開きます（置いていなければ何も起きません）。`tools/YamlViewer/server.py` を置いたプロジェクトでは、Collection で箱を作った後にその Layer の YamlViewer を開きます（v2.5.0〜。YamlViewer 0.2.0-alpha が要るので、前の版をコピーしている人はコピーし直します）
+- **増えるもの:** 日次の入口 `/ppm`・`/ppm-plan`・`/ppm-status`・`/ppm-capture`・`/ppm-update`・`/ppm-close`・`/ppm-todo` と `ppm-inflight`（v2.4.0〜。TODO の一覧を使う人だけが呼びます。呼ばなければ何も変わりません。例外として v2.8.0 から、TODO の一覧に待ちの節があると、AI が答えを待って止まるときに質問を1行入れ、答えが届くと消します。止め方は CHANGELOG の 2.8.0 の「上げ方」）、PPM スキル `ppm-collection`・`ppm-scan`・`ppm-pmo`（v2.3.0〜）と `ppm-consult`・`ppm-business`・`ppm-portfolio`・`ppm-apply`（v2.9.0〜）、`plc-arena-idea`・`plc-reflect`・`plc-meeting`・`plc-local`・`plc-flow`・`codex-troubleshoot`・`oss-leak-check`（v2.9.0〜。どれも頼んだときか、設定したときだけ動きます。`ppm-business` は、業務プロジェクトの表と文書の置き場がある環境では `/ppm-close` の最後にも動きます）、AIPM の箱の操作 `/pm-question`・`/pm-mvp`・`/pm-sheets`・`/pm-stakeholder`（v2.9.0〜。既定の AIPM ライトモードの案件でも、Inception の終わりとタスクの完了のたびにシートの見回りが動き、ToDo の済みと WBS の証拠・受け入れの候補の印を確認なしで書きます。範囲と止め方は CHANGELOG の 2.9.0 の「シートの見回り」）、ビューア `experimental/backlog-live`・`experimental/yaml-viewer`（v2.1.0〜。手でコピーして使います）。`tools/BacklogLive/server.py` を置いたプロジェクトでは、Stage の実行中に対象 Layer の画面を開きます（置いていなければ何も起きません）。`tools/YamlViewer/server.py` を置いたプロジェクトでは、Collection で箱を作った後にその Layer の YamlViewer を開きます（v2.5.0〜。YamlViewer 0.2.0-alpha が要るので、前の版をコピーしている人はコピーし直します）
 - 実験版（Jev 監視）は 1.12.0-exp.3 になります（v2.9.0〜。`--with-jev` を付けて更新したときだけ。変わった所は[実験版の節](#-実験版-jev-監視)）
 - **分類（`classify.py`）を使っている人（v2.9.0〜）:** Registry ビューアをコピーし直した後、`classify.py sync`・`apply` の前に `python3 .claude/db/registry_viewer/classify.py migrate --yes` を1回実行します（控えを取り、行は残ります）
 - 変更の全体は [CHANGELOG.md](CHANGELOG.md) にあります
@@ -846,7 +846,7 @@ cd <プロジェクト> && python3 tools/YamlViewer/server.py    # http://127.0.
 ```
 
 - **BacklogLive:** `backlog.yaml` からタスクの流れと「いまどこをやっているか」を図にします。保存すると数秒で表示が変わるので、Claude Code デスクトップの右ペインに出したまま作業できます。入れておくと、Stage の実行中に対象 Layer の画面を開くよう頼めます（[`experimental/backlog-live/README.md`](experimental/backlog-live/README.md)）
-- **YamlViewer:** AIPM の箱の一覧（仮説・論点・WBS・節目・ToDo）と、Layer の intent・context・backlog を表と札で読めます。`http://127.0.0.1:8772/?layer=<scope_id>` で Layer を指定して開けます（0.2.0-alpha・v2.5.0〜）。画面の左上の「案件を選ぶ」で、名前・ID・Goal の言葉から案件を探せます。古い月の Layer も開けます（0.3.0-alpha・v2.6.0〜）。入れておくと、Collection で箱を作った後にその Layer の画面を開きます（[`experimental/yaml-viewer/README.md`](experimental/yaml-viewer/README.md)）
+- **YamlViewer:** AIPM の箱の一覧（仮説・論点・WBS・節目・ToDo）と、Layer の intent・context・backlog を表と札で読めます。`http://127.0.0.1:8772/?layer=<scope_id>` で Layer を指定して開けます（0.2.0-alpha・v2.5.0〜）。画面の左上の「案件を選ぶ」で、名前・ID・Goal の言葉から案件を探せます。古い月の Layer も開けます（0.3.0-alpha・v2.6.0〜）。質問票・試作・関係者のシートも読めます（0.4.0-alpha・v2.9.0〜）。入れておくと、Collection で箱を作った後にその Layer の画面を開きます（[`experimental/yaml-viewer/README.md`](experimental/yaml-viewer/README.md)）
 
 ### メニューバーで今日の状況を見る（アルファ版: `experimental/ppm-bar/`。macOS・v2.9.0〜）
 
@@ -979,11 +979,15 @@ AIPM の Layer では、論点・仮説・ToDo の「箱」を `pm-` で1件ず�
 | `/pm-issue` | 「価格をいくらにするか、を論点に足して」 |
 | `/pm-hypothesis` | 「『週1回しか家計簿を開かない』を仮説に足して。インタビューの結果で判定の案も」 |
 | `/pm-todo` | 「来週のインタビュー3件の準備を ToDo に。遅れているものも見せて」 |
+| `/pm-question` | 「仮説から質問票の下書きを作って」（v2.9.0〜） |
+| `/pm-mvp` | 「紙の申込票で試す試作を足して。どの仮説が確かめられていないかも見せて」（v2.9.0〜） |
+| `/pm-sheets` | 「この案件のシートを最新にして」（v2.9.0〜） |
+| `/pm-stakeholder` | 「この案件の関係者を見せて」（v2.9.0〜） |
 | `/pm-suggest` | 「今日の会議のメモから、論点・仮説・ToDo の候補を拾って」（書かずに候補を出す） |
 | `/pm-today` | 「今日はどれを動かすのがいい？」（1件を選ぶ） |
 | `/pm-persona` / `/pm-story` | 「新しいインタビューを受けて、ペルソナの文書のどこを直すべき？」（直す範囲の案だけ） |
 
-Codex では `$pm-issue` のように `$` で呼びます。日次・週次の締めや引継ぎは扱いません。箱の一覧（論点・仮説・ToDo・WBS）は Layer の `Sheets/` の直下に置かれます（v2.0.0〜。v1.14.0 の `Documents/aipm_project` の箱もそのまま読めます）。19文書を作らずに WBS と ToDo の表だけで進める **AIPM ライトモード**（`aipm-light`）もあり、Collection で方式の答えが無いときの既定です。完成した箱の保存先は `.ai-plc/config.yaml` の `aipm_archive` で決められ、設定が無ければ Layer の中に保存します。
+Codex では `$pm-issue` のように `$` で呼びます。日次・週次の締めや引継ぎは扱いません。箱の一覧（論点・仮説・質問票・試作・ToDo・WBS・関係者）は Layer の `Sheets/` の直下に置かれます（v2.0.0〜。v1.14.0 の `Documents/aipm_project` の箱もそのまま読めます）。19文書を作らずに WBS と ToDo の表だけで進める **AIPM ライトモード**（`aipm-light`）もあり、Collection で方式の答えが無いときの既定です。完成した箱の保存先は `.ai-plc/config.yaml` の `aipm_archive` で決められ、設定が無ければ Layer の中に保存します。
 
 ---
 
@@ -1280,7 +1284,7 @@ ai-plc/
 │   ├── rules/             # system / session / adaptive / model-routing
 │   └── db/                # init_db.py / plc_query.py / sync.py / project_lifecycle.py / plc_explain.py
 │                          # aiplc_paths.py / business_registry.py / shared_stock.py / quick_items.py / scope_ids.py / quick_catch.py
-├── claude/                # Claude Code固有（commands〔pm- 8本を含む〕 / agents / templates）
+├── claude/                # Claude Code固有（commands〔pm- 12本を含む〕 / agents / templates）
 ├── cursor/                # Cursor固有（.mdc rules）
 ├── codex/                 # Codex adapter Skills / AGENTS template
 ├── lib/                   # transaction・owner対応の共通installer実装

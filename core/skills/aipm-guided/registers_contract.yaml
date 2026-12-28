@@ -1,9 +1,9 @@
 # AIPM モードの案件側の一覧（registers）の契約。intent の aipm.registers: true のときだけ使う。
 # format_schema.yaml（固定版の契約）は変えない。
-# 版: これは最新版（v4・todo に確認日 confirmed_on を足した。v3 で結び目の3列 done_when・updated_on・blocked_by を足した）。旧版（v1・v2・v3）は registers_contract.v<版>.yaml にバイト単位で凍結して残し、保存済みの package は
+# 版: これは最新版（v8・試作のシート mvps を足した。v7 で質問票のシート questions を足した。v6 でステークホルダーの行の区分 category に mixed〔仕事と私的が1行に混ざっている。横断で集めるときに本人に聞く行〕を足した。v5 でステークホルダーのシート stakeholders を足した。v4 で todo に確認日 confirmed_on を足した。v3 で結び目の3列 done_when・updated_on・blocked_by を足した）。旧版（v1・v2・v3・v4・v5・v6・v7）は registers_contract.v<版>.yaml にバイト単位で凍結して残し、保存済みの package は
 #     format_contract.yaml の registers_contract_version の版で組み立て・検査する。中身を変えるときは版と接尾を上げ、旧版を凍結して残す。
-version: 4
-contract_suffix: '+registers.4'
+version: 8
+contract_suffix: '+registers.8'
 root: registers
 upstream_canonical_unchanged: true
 files:
@@ -97,6 +97,50 @@ files:
     period_format: ['<start>〜<end>', '<start>~<end>', undecided]   # start/end are YYYY-MM-DD
     status: [draft, planned, reached, cancelled]
     refs: {wbs_ids: wbs}   # roadmap.wbs_ids and wbs.milestone_id must agree in both directions
+  stakeholders:   # v5。この案件に関わる人の一覧（誰が・どの立場で・どう関わるか）。AIPM ライトモードの箱にも置く
+    path: registers/stakeholders.yaml
+    list_key: stakeholders
+    top_required: [stakeholders]
+    id_pattern: '^S\d+$'
+    required: [id, name, role, status]
+    optional: [organization, category, involvement, interest, influence, contact, note, updated_on, sources]
+    status: [active, inactive]             # inactive＝この案件から外れた人。行は消さずに残す
+    category: [work, private, mixed]       # 仕事／プライベートの区分（横断で集めるときの区分）。mixed＝1行に仕事と私的が混ざっている（v6。集めるときに本人に聞き、答えが出るまで保存しない）
+    influence: [high, medium, low]         # この案件の決定への影響の大きさ
+    updated_on: '^\d{4}-\d{2}-\d{2}$'      # この行を最後に確かめた日。実在する日付。引用符なしの YAML の日付も可
+    text_fields: [name, role, organization, involvement, interest, contact, note]   # 文字列1つ
+    sensitive_note: '鍵・トークン・パスワード・口座番号は書かない。Stock へ写す前に本人が人名・連絡先を確かめる'
+  questions:   # v7。調査や相手への依頼で聞く項目の一覧。1行ごとに、対応する仮説・なぜ聞くか・答えで何が変わるか・残すかどうか・本人の言葉での理由を持つ。AIPM ライトモードの箱には置かない（仮説のシートが無い）
+    path: registers/questions.yaml
+    list_key: questions
+    top_required: [questions]
+    top_optional: [uncovered_hypotheses]   # 本人が「質問を置かない」と決めた仮説（hypothesis_id・note）。照合の結果そのものは持たない（都度計算する。questions.py の coverage）
+    id_pattern: '^Q\d+$'
+    required: [id, text, keep]
+    optional: [where, hypothesis_ids, problems, candidate, why, changes, owner_reason, owner_decision, decided_on, note, sources]
+    keep: [undecided, keep, drop]          # 残すかどうか。undecided＝未定。AI は案として keep・drop を書けるが、owner_reason が空の間は案の扱い
+    refs: {hypothesis_ids: hypotheses}     # 同じ箱の仮説の一覧にある番号だけ
+    decided_on: '^\d{4}-\d{2}-\d{2}$'      # 本人が確定した日。実在する日付。引用符なしの YAML の日付も可
+    text_fields: [text, where, why, changes, owner_reason, owner_decision, note]   # 文字列1つ
+    list_fields: [hypothesis_ids, problems, candidate, sources]                    # 文字列の一覧
+    owner_fields: [owner_reason, owner_decision, decided_on]   # 本人の確定の操作だけが書く（本人の回答の原文に含まれる言葉。確認の記録は Layer の Context/question_confirmations.yaml）
+    decided_rule: 'owner_reason があり keep が keep か drop の行が確定済み。それ以外は未確定'
+    uncovered: {required: [hypothesis_id, note]}
+  mvps:   # v8。仮説を確かめるために作る試作（MVP）の一覧。1行ごとに、名前・中身・状態・作る順番・試す仮説の番号・分かることと分からないことを持つ。AIPM ライトモードの箱には置かない（仮説のシートが無い）
+    path: registers/mvps.yaml
+    list_key: mvps
+    top_required: [mvps]
+    top_optional: [hypothesis_notes, untested_hypotheses]   # 仮説の側から見た「分かること・分からないこと」と、本人が「試作では試さない」と決めた仮説。照合の結果そのものは持たない（都度計算する。mvps.py の coverage）
+    id_pattern: '^MV\d+$'
+    required: [id, name, status]
+    optional: [summary, order, hypothesis_ids, shows, not_shows, note, sources]
+    status: [idea, planned, building, built, tested, dropped]   # 案／作ると決めた／作成中／できた／試し終えた／やめた。dropped の行は照合で数えない
+    refs: {hypothesis_ids: hypotheses}     # 同じ箱の仮説の一覧にある番号だけ
+    order: positive integer                # 作る順番。1以上の整数。同じ数を複数の行に書ける
+    text_fields: [name, summary, shows, not_shows, note]   # 文字列1つ
+    list_fields: [hypothesis_ids, sources]                 # 文字列の一覧
+    hypothesis_notes: {required: [hypothesis_id], optional: [shows, not_shows, note]}   # 同じ仮説は1件まで
+    untested: {required: [hypothesis_id, note]}   # 本人の判断。確認の記録は Layer の Context/mvp_confirmations.yaml
 task_links:
   wbs_id: '^W\d+(\.\d+)*$'      # AI-PLC backlog tasks; 'none' marks a task that maps to no deliverable
   issue_id: '^I\d+$'
@@ -114,7 +158,7 @@ schedule_warnings:   # W_REGISTERS only (never changes pass). Silent when a valu
   before_dependency: 'wbs forecast.start is before the forecast.start of a WBS it depends on'
   issue_due_outside_wbs: 'an open issue whose due is a date falls in no wbs forecast range'
 init_drafts:
-  note: 'package.py init writes these minimal drafts (required keys only) when aipm.registers is true; existing files are never overwritten'
+  note: 'package.py init writes these minimal drafts (required keys only) when aipm.registers is true; existing files are never overwritten. stakeholders (v5), questions (v7) and mvps (v8) start as empty lists'
   wbs_initial_deliverables:
     - {deliverable: 調査結果, exit_criteria: 必要な問いに対する証拠と不足が整理されている}
     - {deliverable: 課題と仮説, exit_criteria: 課題・前提・反証条件・検証結果／未実施が区別されている}

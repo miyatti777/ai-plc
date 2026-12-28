@@ -462,8 +462,8 @@ class SelectTests(unittest.TestCase):
     def test_catalog_operations(self):
         real = yaml.safe_load(select.CATALOG.read_text())
         ops = {o["name"]: o for o in select.load_catalog()["rows"]["aipm"]["operations"]}
-        self.assertEqual(len(ops), 8)
-        self.assertEqual({n for n, o in ops.items() if o["writes"]}, {"pm-issue", "pm-hypothesis", "pm-todo"})
+        self.assertEqual(len(ops), 12)
+        self.assertEqual({n for n, o in ops.items() if o["writes"]}, {"pm-issue", "pm-hypothesis", "pm-todo", "pm-question", "pm-mvp", "pm-stakeholder", "pm-sheets"})
         self.assertEqual({n for n, o in ops.items() if o.get("before_selection")}, {"pm-init"})
         for o in ops.values():
             self.assertTrue((ROOT / o["entry"].replace(".claude/skills/", "", 1)).is_file(), o["entry"])

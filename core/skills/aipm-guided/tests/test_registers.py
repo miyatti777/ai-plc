@@ -41,7 +41,7 @@ class Registers(unittest.TestCase):
 
     def test_opt_in_suffix_and_hash(self):
         layer=self.base/'on';root,c=registers_fixture(layer)
-        self.assertTrue(c['version'].endswith('+registers.4'+{'nested_v1':'','box_root_v1':'+box_root.1','sheets_v1':'+sheets.1'}[c.get('layout','nested_v1')]));self.assertEqual(c['registers_contract_sha256'],base.sha(METHOD/'registers_contract.yaml'))   # the layout suffix comes last (exactly one per layout)
+        self.assertTrue(c['version'].endswith('+registers.8'+{'nested_v1':'','box_root_v1':'+box_root.1','sheets_v1':'+sheets.1'}[c.get('layout','nested_v1')]));self.assertEqual(c['registers_contract_sha256'],base.sha(METHOD/'registers_contract.yaml'))   # the layout suffix comes last (exactly one per layout)
         check=validate_package.validate(root,layer=layer);self.assertTrue(check['pass'],check)
 
     def test_non_bool_opt_in_rejected(self):
@@ -97,7 +97,7 @@ class Registers(unittest.TestCase):
 
     def test_courses_and_registers_compose(self):
         layer=self.base/'both';layer.mkdir();base.write_yaml(layer/'intent.yaml',{'scope_id':'L-BOTH','scope_name':'both','work_style':'aipm','aipm':{'layout':'nested_v1','date':'2026-10-19','course':'document_based/single_persona','registers':True}})
-        c=package.build_contract(layer);self.assertTrue(c['version'].endswith('+courses.1+registers.4'));self.assertIn('course_contract_sha256',c);self.assertIn('registers_contract_sha256',c)
+        c=package.build_contract(layer);self.assertTrue(c['version'].endswith('+courses.1+registers.8'));self.assertIn('course_contract_sha256',c);self.assertIn('registers_contract_sha256',c)
 
     def test_shape_errors(self):
         layer=self.base/'shape';root,c=registers_fixture(layer)
@@ -109,8 +109,8 @@ class Registers(unittest.TestCase):
         layer=self.base/'init';layer.mkdir();(layer/'Context').mkdir()
         base.write_yaml(layer/'intent.yaml',{'scope_id':'L-INIT','scope_name':'init','work_style':'aipm','aipm':{'layout':'nested_v1','date':'2026-10-19','registers':True},'goal':{'description':'synthetic'}})
         r=package.init(layer);root=Path(r['package'])
-        self.assertEqual(sorted(r['registers']),sorted('registers/'+n+'.yaml' for n in ['issues','hypotheses','todo','wbs','roadmap']))
-        self.assertEqual(len(r['outputs']),8);self.assertTrue(all(o['path'].startswith('Documents/aipm_project/') and len(o['sha256'])==64 for o in r['outputs']))
+        self.assertEqual(sorted(r['registers']),sorted('registers/'+n+'.yaml' for n in ['issues','hypotheses','todo','wbs','roadmap','stakeholders','questions','mvps']))
+        self.assertEqual(len(r['outputs']),11);self.assertTrue(all(o['path'].startswith('Documents/aipm_project/') and len(o['sha256'])==64 for o in r['outputs']))
         wbs=yaml.safe_load((base.reg(root,'wbs')).read_text())['wbs'];self.assertEqual([w['id'] for w in wbs],['W1','W2','W3','W4','W5']);self.assertTrue(all(w['status']=='draft' for w in wbs))
         hyp=yaml.safe_load((base.reg(root,'hypotheses')).read_text())['hypotheses'];self.assertEqual((hyp[0]['id'],hyp[0]['kind']),('H1','opportunity'))
         before={q.name:q.read_bytes() for q in (root/'registers').iterdir()}
@@ -166,7 +166,7 @@ class Registers(unittest.TestCase):
         self.issues(root,[dict(row,hypothesis='H1')]);self.assertTrue(any('unknown key' in e['message'] for e in self.errors(root,layer)))
         self.issues(root,[row],charter={'change_conditions':[],'exit_conditions':['e']});self.assertTrue(any('charter' in e['message'] for e in self.errors(root,layer)))
 
-    def test_issue_map_review_fixes(self):
+    def test_issue_map_edge_cases(self):
         layer=self.base/'ifix';root,c=registers_fixture(layer)
         q=base.reg(root,'issues')
         q.write_text('charter: {change_conditions: [c], exit_conditions: [e]}\nissues:\n- {id: I1, question: q, status: open, priority: medium, owner: o, due: 2026-11-01}\n')

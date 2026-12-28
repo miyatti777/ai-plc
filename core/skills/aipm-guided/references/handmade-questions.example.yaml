@@ -1,0 +1,17 @@
+# 手で作った質問票の見本（架空: 社内アンケート）。package.py add-questions の --input が受ける形
+# 仮説の番号（H1 など）は、取り込む箱の仮説のシートにあるものを書く
+version: 1
+updated: 2026-01-15
+items:                       # 質問を1行ずつ。keep の言葉は keep_map で語彙に直す
+  - id: Q1
+    where: 社内アンケート
+    text: 名札があると、初めての人に話しかけやすいですか
+    hypotheses: [H1]
+    problems: [名前を思い出せない]
+    candidate: [はい, いいえ, どちらでもない]
+    why: 名札を続けるかを決めるため
+    changes: 「いいえ」が多ければ、名札をやめる
+    keep: 残す
+    owner_reason: 続けるかの判断に使う     # 自分の言葉で書いた理由だけ
+uncovered_hypotheses:        # 質問では聞かないと決めた仮説と、その理由
+  - {id: H2, note: 費用は見積で確かめる}

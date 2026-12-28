@@ -12,7 +12,7 @@ sys.path.insert(0,str(HERE.parent));sys.path.insert(0,str(HERE))
 import package, validate_package
 import test_integration as ti, test_init_and_reset as tr, test_box_root_compat as bc
 write_yaml,sha=ti.write_yaml,ti.sha
-REGISTERS=('issues','hypotheses','todo','wbs','roadmap')
+REGISTERS=('issues','hypotheses','todo','wbs','roadmap','stakeholders','questions','mvps')   # stakeholders: contract v5, questions: contract v7, mvps: contract v8
 
 def no_intent_layout(layer):
     """Like the real boxes: the saved format_contract decides the layout, intent has no aipm.layout."""

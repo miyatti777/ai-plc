@@ -23,6 +23,7 @@ import yaml
 PM_OPS = {
     "pm-init": "init", "pm-persona": "persona", "pm-story": "story", "pm-issue": "issue",
     "pm-hypothesis": "hypothesis", "pm-todo": "todo", "pm-today": "today", "pm-suggest": "capture",
+    "pm-question": "question", "pm-mvp": "mvp", "pm-sheets": "sheets", "pm-stakeholder": "stakeholder",
 }
 
 # Skills of the experimental package (`--with-jev`) are Claude Code only, so they have no Codex entrypoint.
