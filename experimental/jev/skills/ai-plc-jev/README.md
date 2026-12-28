@@ -1,10 +1,10 @@
-# ai-plc-jev（実験版 1.12.0-exp.2）
+# ai-plc-jev（実験版 1.12.0-exp.3）
 
 公開 core の AI-PLC（`.claude/skills/ai-plc/`）と並べて使う、**Jev 監視つきの実験版**です。判断専用モデル **Jev**（TypeSafe）に「前の段階に戻るべき兆しがないか」などを1問だけ聞き、**1行のヒント**を出します。ヒントに作業を止める権限はなく、判断はメインのモデルとあなたが行います。
 
 > 🧊 **1.12.0-exp.2 から、会話監視 hook と成功条件カバー判定は凍結中です。** 作者の試行で、会話監視は人が判定したヒントの約3分の2が外れ、成功条件カバー判定は役に立ったヒントがありませんでした。どちらも新しく有効にしないでください（カバー判定は `/02-inception-jev` から呼ばなくなりました。会話監視 hook を settings に登録している場合は外してかまいません）。スクリプトは残しますが、更新はしません。Backtrack の異常ヒント（5.5b・6b）とステータス点検は、これまでどおり使えます。
 
-- **実験版です。** 仕様・コマンド名・ファイルの置き場所は予告なく変わることがあります。この実験版パッケージの版は 1.12.0-exp.2 で、公開 core 1.12.0 の上に作っています（前の実験版 1.12.0-exp.1 の次の版）。スキルは公開 core 1.12.0 のスキル（01-collection v2.2・02-inception v2.1・03-construction v2.3・04-operation v2.8）を元にしており、違いは Jev 部分だけです
+- **実験版です。** 仕様・コマンド名・ファイルの置き場所は予告なく変わることがあります。この実験版パッケージの版は 1.12.0-exp.3 で、公開 core 1.12.0 の上に作っています（前の実験版 1.12.0-exp.2 の次の版）。スキルは公開 core 1.12.0 のスキル（01-collection v2.2・02-inception v2.1・03-construction v2.3・04-operation v2.8）を元にしており、違いは Jev 部分だけです
 - **本体（core）の SKILL・rules は書き換えません。** `/01-collection-jev`〜`/04-operation-jev` を使ったときだけ動きます。公開 core の `/01-collection`〜`/04-operation` の動きは変わりません
 - **APIキーを登録しなければ、何も外部に送らず、すべて自動でスキップされます**
 
@@ -26,7 +26,7 @@
 ### 公開 core との違い（Jev 部分だけ）
 
 - **04-operation-jev** は公開 core 04-operation（v2.8）の全文に、次の Jev 部分だけを足したものです: ①冒頭の「Jev監視ルール」（core の rules は Jev 監視を実験版だけに限定しており、その具体的な手順をスキル本文で定める）②Phase 5.5b / 6b の Jev 呼び出し（core の「Jev を呼ばない」段落を置き換え）③未確認の Jev 判定の件数表示と回収 ④Next Action のコピペ用プロンプトを `-jev` 表記に ⑤自動完走中（RUL_plc_session §10 を指す /goal があるセッション）の Jev の扱い: 判定そのものは行い、採否の記録とコピペ用プロンプトへの貼り付けはせず、完了報告の冒頭に「🧭 未確認の Jev 判定: N件」と貼り付け用1行をまとめて出す（Jev監視ルールの例外）。このほかは、Phase 8 / 9-11 の参照先を本体側のパス（`.claude/skills/ai-plc/04-operation/`）に変えただけです
-- **01-collection-jev** は公開 core 01-collection（v2.2）の全文に、Jev の opt-in 判定（core の「Collection では判定しない」段落を置き換え。自動完走中も opt-in は自動で承認しない）・intent.yaml の `jev_monitor` 欄のコメント・Next Action と自動で進める /goal 1行の `-jev` 表記を足したものです
+- **01-collection-jev** は公開 core 01-collection（v2.2）の全文に、Jev の opt-in 判定（core の「実験版を入れた環境だけ」の段落を置き換え、`pipeline_variant: jev` を記録する。自動完走中も opt-in は自動で承認しない）・intent.yaml の `jev_monitor` 欄のコメント・Next Action と自動で進める /goal 1行の `-jev` 表記を足したものです
 - **02-inception-jev・03-construction-jev** は公開 core の 02-inception・03-construction をそのまま読む薄いラッパーで、差分だけを書いています
 
 ## ファイル（インストール後の配置）
@@ -37,6 +37,7 @@
 | `.claude/skills/ai-plc-jev/02-inception-jev/SKILL.md` | 公開 core 02-inception を読むラッパー（-jev 表記。カバー判定は凍結中） |
 | `.claude/skills/ai-plc-jev/03-construction-jev/SKILL.md` | 公開 core 03-construction を読むラッパー |
 | `.claude/skills/ai-plc-jev/04-operation-jev/SKILL.md` | 公開 core 04-operation v2.8 の全文＋ Jev 部分（上の①〜⑤）の自己完結の実験版 |
+| `.claude/skills/plc-jev-monitor/SKILL.md` | 未確認の Jev 判定の一覧と採否の記録（`/plc-jev-monitor`） |
 | `.claude/commands/01-collection-jev.md`〜`04-operation-jev.md` | 起動用のコマンド |
 | `.claude/ai-plc-jev/scripts/` | `jev_client.py`・`jev_bt_monitor.py`・`jev_prompt_hook.py`・`jev_coverage_check.py`・`jev_regression_rank.py`・`aiplc_status_audit.py` と README 2 本・送信禁止語の例 |
 
@@ -74,7 +75,7 @@ Linux / Windows / CI では環境変数で渡します（パスワードマネ�
 | 1つの Layer だけ止める | intent.yaml を `jev_monitor: false` に |
 | 会話監視だけ止める（凍結中。登録済みの hook を外すとき） | `python3 .claude/ai-plc-jev/scripts/jev_prompt_hook.py --deactivate`。完全にやめるなら settings から hook を消す |
 | 送信を完全にやめる | 登録したキーを消す（キーチェーンでも環境変数でも。両方のキーがあれば両方） |
-| 実験版を外す | `uninstall.sh cc`（both / all も可）。実験版だけを外すオプションは無い。hook を settings に足した人は、そこからも消す。`.claude/db/jev_*`・`.claude/db/status_hygiene/`・自分で作った `jev_redact_extra.txt` は uninstall 後も残る（一覧・消し方・既知の制約は[AI-PLC 公開リポジトリの README](https://github.com/miyatti777/ai-plc#readme)の実験版の節） |
+| 実験版を外す | `uninstall.sh cc`（both / all も可）。実験版だけを外すオプションは無い。hook を settings に足した人は、そこからも消す。`.claude/db/jev_*`・`.claude/db/status_hygiene/`・自分で作った `jev_redact_extra.txt` は uninstall 後も残る（一覧・消し方・既知の制約は[AI-PLC のリポジトリの README](https://github.com/miyatti777/ai-plc#readme)の実験版の節） |
 
 ## 実験機能: 会話監視 hook（凍結中）
 

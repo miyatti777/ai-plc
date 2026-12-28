@@ -7,6 +7,7 @@ import io
 import json
 import os
 import re
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -15,6 +16,7 @@ import threading
 import unittest
 from datetime import date, datetime
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 SKILL = Path(__file__).resolve().parents[1]
@@ -303,6 +305,216 @@ class ReviewTest(Base):
         p.write_text(p.read_text(encoding="utf-8").replace("active", "completed"), encoding="utf-8")
         item = tw.review(self.text(), CFG, self.root, date.today())["items"][0]
         self.assertEqual((item["kind"], item["action"]), ("resolved", "delete"))
+
+
+INBOX = """import json
+from pathlib import Path
+OUT = Path(__file__).with_name("notes")
+
+
+def note(session, data):
+    OUT.mkdir(exist_ok=True)
+    (OUT / session).write_text(json.dumps(data), encoding="utf-8")
+    return True
+
+
+def clear_note(session):
+    (OUT / session).unlink(missing_ok=True)
+"""
+
+
+class InboxNoteTest(Base):
+    """要点・注意点・資料は、画面を入れた環境の補足にだけ残る"""
+    ARGS = ("add", "--layer", "Flow/a", "どちらにするか", "--point", "違いは手間", "--caution", "戻せない", "--caution", "急ぎ", "--doc", "Flow/a/x.md")
+
+    def setUp(self):
+        super().setUp()
+        self.inbox = self.root / ".claude/db/decision_inbox"
+        p = mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "s-test"})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def install(self, text=INBOX):
+        self.inbox.mkdir(parents=True, exist_ok=True)
+        (self.inbox / "inbox.py").write_text(text, encoding="utf-8")
+
+    def note(self):
+        p = self.inbox / "notes/s-test"
+        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+
+    def test_note_is_left_and_cleared(self):
+        self.install()
+        code, out, err = self.run_cli(*self.ARGS)
+        self.assertEqual((code, err, len(out.splitlines())), (0, "", 1))
+        key = out.split()[0]
+        self.assertEqual(self.note(), {"title": "どちらにするか", "case": "手順書", "scope": "L-9001", "todo_key": key,
+                                       "summary": "違いは手間", "cautions": ["戻せない", "急ぎ"], "docs": ["Flow/a/x.md"]})
+        self.assertNotIn("違いは手間", self.text())
+        self.assertEqual(self.run_cli("done", key)[0], 0)
+        self.assertIsNone(self.note())
+        self.assertEqual(self.text(), TODO)
+
+    def test_note_is_left_without_a_list(self):
+        self.install()
+        self.todo.unlink()
+        self.assertEqual(self.run_cli(*self.ARGS)[0], 0)
+        self.assertEqual((self.note()["title"], self.note()["todo_key"]), ("どちらにするか", None))
+        self.assertEqual(self.run_cli("done", "--layer", "Flow/a")[0], 0)
+        self.assertIsNone(self.note())
+
+    def test_no_screen_no_session_or_broken_screen_does_not_stop(self):
+        def check():
+            code, out, err = self.run_cli(*self.ARGS)
+            self.assertEqual((code, err), (0, ""))
+            self.assertEqual(self.run_cli("done", out.split()[0])[0], 0)
+            self.assertEqual(self.text(), TODO)
+        check()
+        self.assertFalse(self.inbox.exists())
+        for broken in ("raise RuntimeError\n", "x = (\n", "def note(*a):\n    raise OSError\n"):
+            with self.subTest(broken=broken):
+                self.install(broken)
+                check()
+        self.install()
+        with mock.patch.dict(os.environ):
+            del os.environ["CLAUDE_CODE_SESSION_ID"]
+            check()
+        self.assertFalse((self.inbox / "notes").exists())
+
+
+class NotifyTest(Base):
+    """知らせるのは設定で入れたときだけ。名前は、出してよいと決めた案件だけに出る"""
+    MAC_PLAIN = "どの案件かは、一覧で確認してください"
+    ON = "waiting_question:\n  notify: true\n"
+    RULE = "state_reader:\n  share_affiliations: [company]\n"
+
+    def setUp(self):
+        super().setUp()
+        share, private = "classification: {affiliation: company}\n", "classification: {affiliation: private}\n"
+        self.cases = {
+            "open": ("L-9011", "名札づくり", None, share),
+            "private": ("L-9012", "本棚の整理", None, private),
+            "none": ("L-9013", "分類の無い仕事", None, ""),
+            "secret": ("L-9014", "印のある仕事", None, share + "confidentiality: restricted\n"),
+            "local": ("L-9018", "手元だけの仕事", None, "classification: {affiliation: company, content_handling: local-only}\n"),
+            "child_hidden": ("L-9015", "伏せた親の子", "L-9012", share),
+            "child_open": ("L-9016", "出せる親の子", "L-9011", share),
+            "life": ("L-9017", "家の用事", None, share),
+        }
+        self.db = self.root / "r.db"
+        con = sqlite3.connect(self.db)
+        con.execute("CREATE TABLE projects (scope_id TEXT, status TEXT, top_page_url TEXT, parent_scope TEXT)")
+        for d, (scope, name, parent, extra) in self.cases.items():
+            self.case(f"Flow/{d}", scope, name, extra)
+            con.execute("INSERT INTO projects VALUES (?,?,?,?)", (scope, "active", f"Flow/{d}", parent))
+        con.commit()
+        con.close()
+        self.write("## 進行中の仕事\n\n## 進行中の私生活\n\n- [ ] 家の用事\n  <!-- layer: Flow/life scope: L-9017 -->\n\n## 待ち／要確認\n\n")
+        self.config(self.ON + self.RULE)
+        self.sent = []
+        for p in (mock.patch.dict(os.environ, {"AIPLC_DB": str(self.db)}),
+                  mock.patch.object(wq, "notify", side_effect=lambda label: self.sent.append(label) or True)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def case(self, rel, scope, name, extra=""):
+        (self.root / rel).mkdir(parents=True, exist_ok=True)
+        (self.root / rel / "intent.yaml").write_text(
+            f"scope_id: {scope}\nscope_name: slug\ndisplay_name: {name}\nstatus: active\n{extra}", encoding="utf-8")
+
+    def add(self, *who):
+        self.sent.clear()
+        code, out, err = self.run_cli("add", *who, "要点の中身")
+        self.assertEqual((code, err), (0, ""))
+        lines = out.splitlines()
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(lines[1].startswith("通知に使う文: "))
+        self.assertNotIn("要点の中身", lines[1])
+        return lines[1].removeprefix("通知に使う文: "), self.sent[0]
+
+    def test_off_by_default(self):
+        for text in ("", self.RULE, "waiting_question:\n  notify: false\n", "waiting_question: true\n", 'waiting_question:\n  notify: "yes"\n'):
+            with self.subTest(text=text):
+                self.config(text)
+                code, out, _ = self.run_cli("add", "--layer", "Flow/open", "要点の中身")
+                self.assertEqual((code, len(out.splitlines()), self.sent), (0, 1, []))
+                self.run_cli("done", out.split()[0])
+
+    def test_allowed_cases_show_the_name(self):
+        for d in ("open", "child_open"):
+            with self.subTest(d):
+                name = self.cases[d][1]
+                self.assertEqual(self.add("--layer", f"Flow/{d}"), (f"{wq.PLAIN}：{name}", name))
+        self.run_cli("done", "--layer", "Flow/open")
+        self.assertEqual(self.add("--layer", str(self.root / "Flow/open"))[1], "名札づくり")
+
+    def test_other_cases_hide_the_name(self):
+        for who in (*(("--layer", f"Flow/{d}") for d in ("private", "none", "secret", "local", "child_hidden", "life")), ("--name", "机の買い替え")):
+            with self.subTest(who):
+                self.assertEqual(self.add(*who), (wq.PLAIN, self.MAC_PLAIN))
+
+    def test_copy_outside_the_repository_hides_the_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "intent.yaml").write_text("scope_id: L-9011\ndisplay_name: 写しの名前\nclassification: {affiliation: company}\n", encoding="utf-8")
+            self.assertEqual(self.add("--layer", tmp), (wq.PLAIN, self.MAC_PLAIN))
+
+    def test_no_rule_no_registry_or_judge_failure_hides_the_name(self):
+        ps = tw.load_sibling("ppm", "ppm_state.py", "ppm_state")
+        with mock.patch.object(ps, "Cases", side_effect=RuntimeError):
+            self.assertEqual(self.add("--layer", "Flow/open"), (wq.PLAIN, self.MAC_PLAIN))
+        self.assertIn("要点の中身", self.text())
+        with mock.patch.dict(os.environ, {"AIPLC_DB": str(self.root / "missing.db")}):
+            self.assertEqual(self.add("--layer", "Flow/child_open"), (wq.PLAIN, self.MAC_PLAIN))
+        self.config(self.ON)
+        self.run_cli("done", "--layer", "Flow/open")
+        self.assertEqual(self.add("--layer", "Flow/open"), (wq.PLAIN, self.MAC_PLAIN))
+
+    def test_money_in_the_name_is_masked(self):
+        self.case("Flow/open", "L-9011", "名札 300万円の相談", self.cases["open"][3])
+        self.assertEqual(self.add("--layer", "Flow/open")[1], "名札 （金額）の相談")
+
+    def test_same_row_done_list_and_hold_do_not_notify(self):
+        self.add("--layer", "Flow/open")
+        self.sent.clear()
+        with mock.patch.object(wq, "datetime") as clock:  # 分をまたいでも同じ行になるように
+            clock.now.return_value = datetime(2026, 1, 20, 9, 5)
+            self.run_cli("add", "--name", "机", "よいか")
+            self.assertEqual(len(self.sent), 1)
+            out = self.run_cli("add", "--name", "机", "よいか")[1]
+        self.assertNotIn("通知に使う文", out)
+        self.assertEqual(self.run_cli("add", "--layer", "Flow/open", "二行の\n要点")[:2], (2, ""))
+        self.run_cli("list")
+        self.run_cli("done", "--layer", "Flow/open")
+        self.assertEqual(len(self.sent), 1)
+
+
+class NotifyCallTest(unittest.TestCase):
+    def patched(self, **kw):
+        for p in (mock.patch.dict(os.environ, {"AIPLC_NOTIFY": kw.get("env", "1")}), mock.patch.object(wq.sys, "platform", kw.get("platform", "darwin")),
+                  mock.patch.object(wq.shutil, "which", return_value=kw.get("which", "/usr/bin/osascript"))):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_not_called_where_it_cannot_work(self):
+        for kw in ({"env": "0"}, {"platform": "linux"}, {"which": None}):
+            with self.subTest(kw), mock.patch.object(wq.subprocess, "run") as run:
+                self.patched(**kw)
+                self.assertFalse(wq.notify("a"))
+                run.assert_not_called()
+                self.doCleanups()
+
+    def test_text_goes_as_arguments_not_into_the_script(self):
+        self.patched()
+        name = '案件"; do shell script "x'
+        with mock.patch.object(wq.subprocess, "run", return_value=mock.Mock(returncode=0)) as run:
+            self.assertTrue(wq.notify(name))
+        argv = run.call_args[0][0]
+        self.assertEqual((argv[:3], argv[4]), (["osascript", "-e", wq.NOTIFY_SCRIPT], name))
+
+    def test_failure_is_quiet(self):
+        self.patched()
+        for exc in (OSError, ValueError("embedded null byte")):
+            with mock.patch.object(wq.subprocess, "run", side_effect=exc):
+                self.assertFalse(wq.notify("a"))
 
 
 if __name__ == "__main__":

@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Per-operation commands for a brought-in addon (contract v0.12 AddonCommandPlan).
+"""Per-operation commands for a brought-in addon (contract v0.12 AddonCommandPlan; v0.13 adds ask_examples).
 
 An addon that declares `command_prefix` next to its operations gets one thin command per operation:
 `.claude/commands/<prefix>-<operation>.md` (and, where the Codex adapters are installed,
 `.agents/skills/ai-plc/<prefix>-<operation>/SKILL.md`). Each file is a fixed template of the core that calls the
-shared entry (plc-addon-op) with the addon id and the operation name; no text written by the addon goes into it.
+shared entry (plc-addon-op) with the addon id and the operation name. The only text of the addon that goes into it
+is the operation's ask_examples (contract v0.13): short phrases whose shape plc_addon.py has checked, placed inside
+the fixed description so that a consultation that does not name the operation is routed to it. An operation without
+ask_examples gets the same file as before v0.13.
 
 `plan` and `list` only read. `apply` writes exactly the plan whose digest the caller passes with --confirm (the caller
 shows the plan to the human and gets a confirmation first). Nothing here deletes a file: commands that are no longer
@@ -32,7 +35,7 @@ CODEX_DIR = ".agents/skills/ai-plc"
 MAX_FILE_BYTES = 64 * 1024
 
 COMMAND_TEMPLATE = """---
-description: "{name}: 持ち込みのアドオン {addon_id} の操作 {operation}（/plc-addon-op 経由。このアドオンのある Layer だけ）"
+description: "{description}"
 argument-hint: "[頼みたいこと]"
 allowed-tools: Read, Write, Edit, Bash, Glob, Grep
 ---
@@ -43,9 +46,15 @@ Read the skill at `.claude/skills/plc-addon-op/SKILL.md` and execute it for one 
 Request: {addon_id} {operation} $ARGUMENTS
 """
 
+COMMAND_DESCRIPTION = "{name}: 持ち込みのアドオン {addon_id} の操作 {operation}（/plc-addon-op 経由。このアドオンのある Layer だけ）"
+CODEX_DESCRIPTION = "持ち込みのアドオン {addon_id} の操作 {operation} を呼ぶ入口（plc-addon-op 経由）。このアドオンのある Layer だけ。"
+# contract v0.13: with ask_examples, the description also says which consultations go through this operation
+EXAMPLES_READ = "次のような相談は、アドオンのファイルを直接読んで答えず、この操作を通す:{examples}"
+EXAMPLES_WRITE = "次のような頼みごとは、この操作を通す（書く前に確定を聞く）:{examples}"
+
 CODEX_TEMPLATE = """---
 name: {name}
-description: 持ち込みのアドオン {addon_id} の操作 {operation} を呼ぶ入口（plc-addon-op 経由）。このアドオンのある Layer だけ。
+description: {codex_description}
 ---
 {marker}
 
@@ -117,9 +126,24 @@ def generated(repo_root):
     return rows
 
 
-def _files(root, addon_id, prefix, operation):
+def _descriptions(fields, writes, ask_examples):
+    """(command description, Codex description). Without ask_examples they are the same text as before v0.13."""
+    command, codex = COMMAND_DESCRIPTION.format(**fields), CODEX_DESCRIPTION.format(**fields)
+    if not ask_examples:
+        return command, codex
+    for phrase in ask_examples:   # the declaration reader already checked these; never write an unchecked phrase
+        if (not isinstance(phrase, str) or base.ASK_EXAMPLE_FORBIDDEN.search(phrase)
+                or not base.MIN_ASK_EXAMPLE_CHARS <= len(phrase) <= base.MAX_ASK_EXAMPLE_CHARS):
+            raise Held("ask example cannot be written into a command description")
+    hint = (EXAMPLES_WRITE if writes else EXAMPLES_READ).format(examples="".join("「" + p + "」" for p in ask_examples))
+    head, tail = command.split("（/plc-addon-op 経由。")
+    return head + "。" + hint + "（/plc-addon-op 経由。" + tail, codex + hint + "。"
+
+
+def _files(root, addon_id, prefix, operation, writes=False, ask_examples=None):
     name = prefix + "-" + operation
     fields = {"name": name, "addon_id": addon_id, "operation": operation, "marker": _marker(addon_id, operation)}
+    fields["description"], fields["codex_description"] = _descriptions(fields, writes, ask_examples)
     files = [(COMMANDS_DIR + "/" + name + ".md", COMMAND_TEMPLATE.format(**fields))]
     if (root / CODEX_DIR).is_dir():
         files.append((CODEX_DIR + "/" + name + "/SKILL.md", CODEX_TEMPLATE.format(**fields)))
@@ -128,13 +152,19 @@ def _files(root, addon_id, prefix, operation):
 
 def plan(layer, *, repo_root=None, read_roots=None, common_root=None):
     """The command files to make for the Layer's brought-in addons. Reads only; writes nothing."""
+    return _plan(layer, repo_root=repo_root, read_roots=read_roots, common_root=common_root)[0]
+
+
+def _plan(layer, *, repo_root=None, read_roots=None, common_root=None):
+    """(the plan, {path: content} of every planned file). Reads only; writes nothing."""
+    contents = {}
     try:
         case = Path(layer).resolve(strict=True)
         root = _repo_root(case, repo_root)
         chosen = selector.selected_addons(case, read_roots=read_roots or [case], common_root=common_root)
         if chosen.get("route") == "held":
             return {"route": "held", "reason": "addon selection is held", "hold_reasons": chosen.get("hold_reasons"),
-                    "writes": False}
+                    "writes": False}, {}
         existing = generated(root)
         layer_addons = [c["addon_id"] for c in chosen.get("case_addons") or []]
         files, notes, planned, seen = [], list(chosen.get("notes") or []), set(), {}
@@ -153,7 +183,8 @@ def plan(layer, *, repo_root=None, read_roots=None, common_root=None):
                               if Path(row["path"]).name != "SKILL.md" and Path(row["path"]).stem.startswith(prefix + "-")
                               and row["addon_id"] != addon_id} | (declared[prefix] - {addon_id}))
             for operation in entry["operations"]:
-                name, targets = _files(root, addon_id, prefix, operation["name"])
+                name, targets = _files(root, addon_id, prefix, operation["name"], operation["writes"],
+                                       operation.get("ask_examples"))
                 for relative, content in targets:
                     path = _inside(root, relative)
                     owner = _read_marker(path)
@@ -175,7 +206,10 @@ def plan(layer, *, repo_root=None, read_roots=None, common_root=None):
                            "status": status, "sha256": hashlib.sha256(content.encode("utf-8")).hexdigest()}
                     if why:
                         row["reason"] = why
+                    if operation.get("ask_examples"):   # the caller shows these with the file before the confirmation
+                        row["ask_examples"] = list(operation["ask_examples"])
                     files.append(row)
+                    contents[relative] = content
                     planned.add(relative)
                 seen.setdefault(name, addon_id)
         remove_candidates = [row for row in existing if row["addon_id"] in layer_addons and row["path"] not in planned]
@@ -187,16 +221,17 @@ def plan(layer, *, repo_root=None, read_roots=None, common_root=None):
                 "conflicts": len(conflicts), "to_write": len(to_write),
                 "confirm": digest if to_write and not conflicts else None, "notes": notes, "writes": False,
                 "caller_must": "作るファイルの一覧を本人に示して確定を取ってから apply を呼ぶ。conflict が1件でもあれば作らない。"
-                               "remove_candidates は消す候補の一覧で、この道具は消さない"}
+                               "ask_examples のあるファイルは、説明文に入る例文も示す。"
+                               "remove_candidates は消す候補の一覧で、この道具は消さない"}, contents
     except (Held, base.Held) as exc:
-        return {"route": "held", "reason": str(exc), "writes": False}
+        return {"route": "held", "reason": str(exc), "writes": False}, {}
     except (OSError, ValueError) as exc:
-        return {"route": "held", "reason": type(exc).__name__ + ": " + str(exc)[:200], "writes": False}
+        return {"route": "held", "reason": type(exc).__name__ + ": " + str(exc)[:200], "writes": False}, {}
 
 
 def apply(layer, *, confirm, repo_root=None, read_roots=None, common_root=None):
     """Write the planned files when --confirm matches the current plan. Writes nothing if the plan has a conflict; never deletes."""
-    current = plan(layer, repo_root=repo_root, read_roots=read_roots, common_root=common_root)
+    current, planned = _plan(layer, repo_root=repo_root, read_roots=read_roots, common_root=common_root)
     if current["route"] != "command_plan":
         return current
     if current["conflicts"]:
@@ -208,12 +243,10 @@ def apply(layer, *, confirm, repo_root=None, read_roots=None, common_root=None):
                 "writes": False}
     root = Path(current["repo_root"])
     try:
-        contents = {}
-        for row in current["files"]:
-            if row["status"] in ("create", "update"):
-                prefix = row["command"][: -len(row["operation"]) - 1]
-                _, targets = _files(root, row["addon_id"], prefix, row["operation"])
-                contents[row["path"]] = dict(targets)[row["path"]]
+        contents = {row["path"]: planned[row["path"]] for row in current["files"] if row["status"] in ("create", "update")}
+        for row in current["files"]:   # a guard against a bug here; the confirm digest is what ties the plan to these bytes
+            if row["path"] in contents and hashlib.sha256(contents[row["path"]].encode("utf-8")).hexdigest() != row["sha256"]:
+                raise Held("planned content does not match the plan")
         written = []
         for relative, content in contents.items():
             path = _inside(root, relative)

@@ -13,6 +13,92 @@ AI-PLC の変更履歴です。版は2種類あり、別々に数えます。
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-28
+
+実験版パッケージ（`experimental/jev/`）は **1.12.0-exp.3** に上がりました（下の節）。
+
+スキルと、画面・フローの道具を増やしました。新しいスキルは、頼んだときか設定したときだけ動きます（`ppm-business` だけは、業務プロジェクトの表と文書の置き場がある環境で、`/ppm-close` の最後にも動きます）。設定しなければ、今までの Stage の流れは変わりません（4工程の手順に足した確認と記録は「変更」にあります）。
+
+### 追加
+
+**案を選ぶ・振り返る**
+
+- **`/plc-arena-idea`: 案を並べて、直感で選ぶ。** 企画・提案・名前・記事の切り口など、どの案を選ぶかで成果が変わる仕事で、案を評価なしで8〜10個並べます。理由は、選んだ後に付けます
+- **`/plc-reflect`: 会話を振り返って、スキル・ルールを直す。** 使ったスキル・ルールの修正案を「採用案・却下・後回し」に分けて出し、選んだものだけを直します。2回起きた間違いは、文章を足すより先に、自動のチェックやテストで防ぐ案を出します
+
+**集める・渡す・流す**
+
+- **`/plc-meeting`: 会議の記録を案件に取り込む。** 設定した手元のフォルダ（議事録・文字起こし）から、案件に関連する会議を `Documents/meetings` に取り込みます。既定は一覧だけで、書くのは頼んだときです
+  - 情報源は `.ai-plc/inbound_sources.yaml` に書きます（見本は `.claude/skills/plc-meeting/inbound_sources.example.yaml`）
+- **`/plc-local`: 手元の LLM にタスクを渡す（任意）。** 案件のタスクを、手元で動かす LLM に渡して進めさせ、結果を戻します。クラウドの AI に中身を見せない案件は `intent.yaml` に `content_handling: local-only` と書き、Mac の別の利用者の中で進めて、状態と合格した数だけを受け取ります。つなぎ先は `.ai-plc/config.yaml` の `local_llm:` に書きます
+- **`/plc-flow` と `experimental/plc-flow/`・`experimental/flow-viewer/`（0.1.0-alpha）: 決まった手順をフローで流す。** 手順を YAML のフローに書き、順番どおりに実行・再開できます。定義の図は FlowViewer で見られます。台帳を付ける Layer の既定は `.ai-plc/config.yaml` の `plc_flow.ledger_layer` に、LLM を呼ぶ工程の予算の上限は `plc_flow.budget_per_run_usd`・`plc_flow.budget_per_day_usd` に書けます（任意。書かなければ1回の実行で $3・1日で $15）
+
+**案件をまたいで見る**
+
+- **`/ppm-consult`: 「今どれをやるべきか」の相談。** TODO の一覧・WillDo・期限・空き時間を読み、今やるべき1〜3件と理由、そのまま貼れる開始文を返します。書き込みはしません
+- **`ppm-business`: 業務プロジェクトの状況の文書。** Registry の業務プロジェクトごとに、下の案件の表と短い要約を `business_status.md` に書きます。頼んだときのほか、`/ppm-close` の最後にも動きます（下の「変更」）
+- **`ppm-portfolio`・`/ppm-apply`: 仕事の全体像。** 新しい版を下書きに作り、採用した分だけを正本に入れます。置き場は `.ai-plc/config.yaml` の新しい節 `portfolio:` に書きます（書かなければ使いません）
+
+**記録と保存**
+
+- **quick: Layer を作らない軽い頼みごとの記録。** 頼まれたことと結果だけを1件1ファイルで残します（`plc_query.py quick`・`quick_catch.py`）。既定では切ってあります。使い方は `.claude/db/README_quick.md`、置いてよい仕事の線引きは `.claude/rules/ai-plc-adaptive.md` の §0 にあります
+- **本人専用情報の保存先（試験的な機能・任意・既定はオフ）。** 自分の好みや状況を、プロジェクトの外の自分のフォルダに保存し、次の相談で使えます。**保存は暗号化しない平文で、フォルダとファイルの権限だけで守ります。入れてはいけない情報の検査は、決まった語と形を見るだけで、完全ではありません。** 漏れて困る情報は入れないでください。macOS と Linux、Python 3.9 以上と pyyaml が要ります。始め方は `.claude/skills/ai-plc/references/personal-knowledge.md` にあります
+- **分類に `local-llm` と `content_handling: local-only` を足しました。** 実行環境に手元の LLM を書けるようになり、中身を手元の LLM だけに扱わせる案件に印を付けられます。`plc_query.py classification` で一覧できます
+
+**アドオン**
+
+- **持ち込みのアドオンの操作を、普通の言葉の相談から呼べるようにしました（契約 v0.13）。** アドオンは操作ごとに相談の例文（`ask_examples`。1〜5件、1件は2〜40文字）を宣言できます。`/plc-addon-op` は、例文と同じ趣旨の相談をその操作の依頼として受け、どの言葉をどの操作と読んだかを結果の先頭に出します。複数の操作に当たるときや迷うときは、実行せずに1問聞きます
+  - 書く操作は、例文で始めたときも、差分を示して確定を取るまで書きません
+  - 操作ごとのコマンドを作ると、説明文に例文が入ります。作る前の確定で例文も示します
+  - 例文の無いアドオンは今までどおり動き、作ってあるコマンドも作り直す必要はありません。例文を使うアドオンには v2.9.0 以降が要ります（v2.8.0 までは、例文のある宣言を形の誤りとして扱い、操作が0件になります）
+
+**画面と道具（どれも installer の対象外。手でコピーして使います）**
+
+- **「決めること」の画面 0.1.0-alpha（`experimental/decision-inbox/`）。** AI の質問・確認を待っている成果・止まった案件をブラウザに並べ、そこで決めます。Claude Code の質問は、画面で答えると待っている会話が再開します。公開・送信・削除・お金などの言葉がある質問は表示だけで、会話で答えます
+- **画面で決めたことを案件に反映する（`/ppm-audit`）。** `.claude/skills/ppm-audit/apply_decisions.py` が、成果の受け取り・差し戻しと、止まった案件の続ける・中止・完了を1件ずつ反映します。書くのは `--yes` を付けたときだけで、git は使いません（この道具は installer で入ります）
+- **Registry ビューア 0.5.0-alpha（`experimental/registry-viewer/`）。** 案件を状態ごとの列で並べる表示を足しました（見るだけ）
+- **PPMBar 0.1.0-alpha（`experimental/ppm-bar/`・macOS）。** 答えを待っている質問の件数をメニューバーに出し、今日の計画と進行中の案件をパネルで見せます。案件の題名は、`.ai-plc/config.yaml` の `state_reader` で許した分だけを出します（書くまでは件数だけです。全部出すなら `--scope full` でビルドします）。`ppm_state.py` の JSON を読むだけの閲覧専用で、自分の Mac でビルドします
+- **XIngest 0.1.0-alpha（`experimental/x-ingest/`）。** 自分で取得した X API v2 の JSON を、重複なしで月ごとの JSONL に積みます。X には接続しません
+
+**層に属さない道具**
+
+- **`/codex-troubleshoot`:** Codex の作業スレッドでブラウザやツールが使えないとき・エラーで続けられないときに、状態を確かめ、新しいスレッドへ許可済みの作業を引き継ぎます
+- **`/oss-leak-check`:** 公開している（または公開する前の）git リポジトリに、鍵・個人情報・固有名が残っていないかを点検します。対象のリポジトリには書きません
+
+### 変更
+
+- **04-operation の検証:** コードの動作への指摘に、実行して確かめた「証明済み」と、読んで見つけた「未証明」の区別を付けます。指摘を直すときは、同じ種類の問題がほかの成果物にも無いかを探します。確認していない効果や原因は、報告に推測と書きます
+- **04-operation の記録:** やり直し・訂正・手順の抜けを、backlog の `refactoring_log` に `[reflect]` の行で残します。案件を閉じたとき、この行があれば `/plc-reflect` での振り返りを1回だけ提案します
+- **01-collection:** intent の雛形に、任意の欄 `classification` と `inbound` の書き方を足しました。書かなければ今までと同じです
+- **答え待ちの質問:** `waiting_question.py add` に `--point`・`--caution`・`--doc` を足しました（「決めること」の画面だけに出ます）。`.ai-plc/config.yaml` に `waiting_question.notify: true` と書くと、新しい質問を手元に知らせます（既定は切）
+- **`/ppm-close`:** Registry に業務プロジェクトの表があり、状況の文書の置き場（`portfolio.business_dir`、書いていなければ `Stock/programs/`）がある環境でだけ、終業の最後に `ppm-business` を回し、変わった業務プロジェクトの `business_status.md` を更新します。書いたファイルは報告に1行で出ます。条件がそろわない環境では、今までと同じです。git の commit・push はしません。私用の業務プロジェクトの文書にも、案件の名前・状態・期限が載ります。置き場をほかの人と共有しているなら、`portfolio.business_dir` を共有しない場所にしてください
+- **Jev 監視の記述:** core の手順書から、動いていなかった Jev 監視の呼び出しの記述を外しました。Jev 監視は今までどおり実験版の入口（`/04-operation-jev`）から使います
+- **`ppm_state.py`:** コメント行に書かれた ID を子の案件とみなさないようにし、場所として読めない文字があっても止まらないようにしました
+- **止まっている案件の片づけ:** `refactoring_log` が `NULL`・`Null`・`{}` と書かれた backlog にも、記録を書き足せるようにしました
+- **方式の評価（`recommendation.py`）:** 根拠のファイルの置き場が違うときのエラーに、そのファイルと正しい置き場を出します
+- **画面を開く手順の文書:** BacklogLive と YamlViewer を開く細かい手順を `.claude/skills/ai-plc/references/live-viewer.md`・`yaml-viewer.md` に置きました
+- `.claude/rules/ai-plc-system.md` §6・§16・§22、`ai-plc-adaptive.md` §0、`ai-plc-session.md` §7.4 を、上の追加に合わせました
+
+### 上げ方
+
+- いつもどおり `./install.sh --target <プロジェクト>` を実行します。消えるファイルはありません
+- **業務プロジェクトの表と、`Stock/programs/` か `portfolio.business_dir` がある人:** `/ppm-close` の最後に `business_status.md` を書くようになります。同じ名前の自分のファイルは上書きしません。その日だけ止めるなら、終業のときに「業務プロジェクトの状況は更新しない」と伝えてください
+- **分類（`classify.py`）を使っている人:** Registry ビューアをコピーし直した後、`classify.py sync`・`apply` の前に `python3 .claude/db/registry_viewer/classify.py migrate --yes` を1回実行してください（控えを取り、行は残ります）。`classification` に決まった項目以外を書いている案件は、sync で写さずに知らせるようになりました（`executor` で始まる覚え書きは除きます）
+- Registry ビューアを手でコピーしている人は、古い `<プロジェクト>/.claude/db/registry_viewer` を消してから `experimental/registry-viewer` をコピーし直します。自分で作った語彙ファイル `classification_vocab.yaml` があれば、先に別の場所へ写しておき、コピーの後に戻してください
+- `/plc-meeting` を使う人は、git で共有するリポジトリなら `.gitignore` に `.ai-plc/inbound_sources.yaml`・`.ai-plc/inbound_ledger.jsonl`・`.ai-plc/inbound.lock` を足してください（手元のフォルダの場所が入ります）
+
+## [実験版 1.12.0-exp.3] - 2026-12-28
+
+実験版パッケージ（`experimental/jev/`、`--with-jev` のときだけ入る）の新しい版です。前の実験版 1.12.0-exp.2 の次の版で、core 2.9.0 と一緒に出します。
+
+- **`/plc-jev-monitor` を足しました。** 未確認の Jev 判定を一覧し、妥当か外れかを記録するスキルです（`.claude/skills/plc-jev-monitor/` に入ります）
+- ステータス点検: YAML として読めない計画ファイルがあるとき、件数を出し、「食い違いなし」とは出さないようにしました
+- ステータス点検: `--apply` に `--layer` などを付けたときのエラーに、直し方を足しました
+- `KNOWN_RELEASES.sha256` に 1.12.0-exp.2 の配布物のハッシュを足しました
+- Jev の判定は変えていません。installer は、`plc-jev-monitor` のフォルダを配る・外す対象に加えました
+
+上げ方: `./install.sh --target <プロジェクト> cc --with-jev`（先に `--dry-run` で確認できます）。
+
 ## [2.8.0] - 2026-12-22
 
 実験版パッケージ（`experimental/jev/`）は **1.12.0-exp.2 のまま**です。

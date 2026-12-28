@@ -56,6 +56,8 @@ description: AI-PLCのスキル（/04-operation 等）を通さずに済ませ�
 
 作業ごとに対象 Layer が違ってよい（Layer ごとに手順 3〜6 を回す）。
 
+**LocalLLM限定の案件:** intent の `classification.content_handling` が `local-only`（親の案件も見る）なら、資料と成果物の中身を読まず、会話の内容も書き起こさない（手順5の1を行わない）。状態と記録だけを扱い、検証と完了は 04-operation の Phase 5.5 の同じ名前の段落に従う。
+
 **当てはまる Layer が無いとき**は何も書き込まず、次の行き先とコピペ用プロンプトを返して止まる。
 
 | 作業の中身 | 行き先 |
@@ -122,9 +124,11 @@ ID の形式: <採った形式>（backlog 内で混在しているときだけ�
    ```
 2. **backlog.yaml**: 手順 3 の表のとおりタスクを足す。`refactoring_log` に `plc-backfill: <ID> を事後登録（<理由>）` を1行足す。summary の件数も合わせる
 
+**本人専用情報:** RUL_plc_system §22 の発動条件に当たるときだけ [personal-knowledge.md](../ai-plc/references/personal-knowledge.md) に従って、今の会話で利用者が話した差分を1回だけ保存する。
+
 ### 6. 04-operation の Phase 5.5〜7 を通す
 
-`.claude/skills/ai-plc/04-operation/SKILL.md` の **Phase 5.5 → 5.5b → 6 → 6b → 7** をその定義のまま実行する（ここに書き写さない）。pipeline_variant: jev の Layer も本体の同じ Phase を使う（実験版は凍結中）。事後記録で押さえる点だけを挙げる。
+`.claude/skills/ai-plc/04-operation/SKILL.md` の **Phase 5.5 → 5.5b → 6 → 6b → 7** をその定義のまま実行する（ここに書き写さない）。pipeline_variant: jev の Layer も本体の同じ Phase を使う（core のコマンドは本体版を使う。Jev 監視を使うなら、実験版を `--with-jev` で入れたときに `/04-operation-jev` を本人が自分で打つ）。事後記録で押さえる点だけを挙げる。
 
 - **Phase 5.5 の強さ**は、対象 Layer の workflow_depth と成果物で 04-operation の「発動強度」を上から順に判定する。standard 以上の Layer では少なくとも「既定」（complex の L3・受け手に渡る最終成果物なら「必須」）で reviewer を起動する。simple の Layer は定義どおり「省略可」（セルフ L1）
 - **L1 に1項目足す**（強さにかかわらず必ず行う）: 書き起こしが会話の内容と食い違っていないか

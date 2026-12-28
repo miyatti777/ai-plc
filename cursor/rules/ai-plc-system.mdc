@@ -20,6 +20,9 @@ This project uses AI-PLC (AI Product Lifecycle) pipeline.
 - `.cursor/skills/ai-plc/02-inception/SKILL.md` — Stage 2: Inception
 - `.cursor/skills/ai-plc/03-construction/SKILL.md` — Stage 3: Construction
 - `.cursor/skills/ai-plc/04-operation/SKILL.md` — Stage 4: Operation
+- `.cursor/skills/<name>/SKILL.md` — utilities: `plc-*` (inside one project), `ppm-*` (across projects), `codex-troubleshoot`, `oss-leak-check`
+
+**Paths in the skills:** the skills write paths as `.claude/...`. When the project has no such file (a Cursor-only install), read `.claude/skills/` as `.cursor/skills/`, `.claude/db/` as `.cursor/db/`, `.claude/wiki/` as `.cursor/wiki/`, and `.claude/rules/<name>.md` as `.cursor/rules/<name>.mdc`. If it is not there either, that tool is not installed for Cursor: skip it and say so in one line.
 
 ## Rules
 
@@ -48,6 +51,10 @@ Create new work in `Flow/[YYYYMM]/[YYYY-MM-DD]/`.
 | backlog.yaml | Task definitions |
 | Context/ | Context Store |
 | Documents/ | Artifact Store |
+
+## Personal Information (optional, off by default)
+
+The user's profile, preferences and time-bound circumstances live only in a store outside the project. This is an experimental feature: records are plain text guarded only by file permissions, and the check for secrets looks at listed words and shapes, so it is not complete. Tell the user so before the setup. Read or write it only when the user has finished the setup in `.cursor/skills/ai-plc/references/personal-knowledge.md` and the conditions there hold (a consultation only the user sees; never when anyone else can see the project's folder or deliverables, or when that is not known; `affiliation: company` alone does not decide it; and never in runs without the user present). Never copy its content into Context, wiki, native memory or the repository.
 
 ## Post-Deliver Propagation (mandatory after task completion)
 

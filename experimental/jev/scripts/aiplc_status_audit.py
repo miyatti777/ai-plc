@@ -370,7 +370,7 @@ def scan_intents(root: Path):
         for p in iter_intent_files(bdir):
             layer = Layer(root, p.parent)
             for f, err in layer.errors:
-                unreadable.append({"path": f"{layer.rel}/{f}", "error": err})
+                unreadable.append({"scope_id": layer.scope_id, "path": f"{layer.rel}/{f}", "error": err})
             if not layer.scope_id:
                 continue
             index.setdefault(layer.scope_id, []).append(layer)
@@ -1722,8 +1722,14 @@ def render_brief(report, scoped: bool):
     """Short summary for people and the main model (Phase 7 / weekly). Only fixed Japanese labels, counts and
     public candidate ids (confidential scopes as C-hash) are printed; nothing else from Layers or the Registry."""
     cands = report["candidates"]
+    broken = len(report["info"].get("unreadable") or [])
+    note = ""
+    if broken:  # the other checks skipped these files, so "no mismatch" would be a false all-clear
+        note = (f"\n⚠️ YAML として読めない計画ファイルが {broken} 件あり、その中身は点検していない。"
+                "値にコロンや引用符があれば値全体を '…' で囲み、直してから点検し直す"
+                + ("" if scoped else "（場所は --brief を外した報告の unreadable）"))
     if not cands:
-        return "ステータス点検: 食い違いなし"
+        return ("ステータス点検: 読めた範囲では食い違いなし" if broken else "ステータス点検: 食い違いなし") + note
     applicable = 0
     lines = []
     for c in cands:
@@ -1743,7 +1749,7 @@ def render_brief(report, scoped: bool):
     n_scopes = len({c["scope_id"] for c in cands})
     lines.append(f"ステータス点検: 候補 {len(cands)} 件（{n_scopes} scope）— うち --apply で反映できる {applicable} 件・"
                  f"人が判断 {len(cands) - applicable} 件。詳細は --brief を外して実行")
-    return "\n".join(lines)
+    return "\n".join(lines) + note
 
 
 def _refuse_layer_dir(p: Path):
@@ -1789,7 +1795,8 @@ def main(argv=None):
         print("--yes needs --apply", file=sys.stderr)
         return 2
     if a.apply and (a.brief or a.scope or a.layer):
-        print("--apply cannot be combined with --brief / --scope / --layer", file=sys.stderr)
+        print("--apply cannot be combined with --brief / --scope / --layer"
+              "（対象は承認ファイルの行で決まる。--layer などを外して実行する）", file=sys.stderr)
         return 2
     if a.brief and (a.jev or a.approval_template is not None or a.out):
         print("--brief is read-only and writes nothing: it cannot be combined with --jev / --approval-template / --out",

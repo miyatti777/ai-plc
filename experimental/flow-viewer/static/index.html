@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>FlowViewer — plc-flow フロー定義</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <h1>FlowViewer</h1>
+  <span class="sub">.claude/flows/ の定義を図で見る（--allow-run で起動したときは実行もできる）</span>
+  <span id="meta" class="meta"></span>
+</header>
+<main>
+  <nav id="flow-list" aria-label="フロー一覧"></nav>
+  <section id="stage">
+    <div id="inputs"></div>
+    <div id="graph"></div>
+    <div id="detail"></div>
+    <div id="run-panel"></div>
+    <div id="gate-panel"></div>
+    <div id="results"></div>
+  </section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

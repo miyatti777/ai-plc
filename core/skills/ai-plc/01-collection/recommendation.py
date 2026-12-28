@@ -415,7 +415,8 @@ def assessment_snapshot(store, assessment):
             rel = safe(store.root, ref['path']).relative_to(store.root).as_posix()
             ref['path'] = rel
             if rel in ('intent.yaml', 'context.yaml', 'backlog.yaml') or rel.startswith(BASE + '/'):
-                raise ValueError('use goal_hash and actual input documents; avoid mutable metadata/self references')
+                raise ValueError('use goal_hash and actual input documents; avoid mutable metadata/self references: ' + rel
+                                 + '（根拠のファイルは Context/ の直下に置く。' + BASE + '/ の中と intent・context・backlog は使えない）')
             if digest(store.read(rel)) != ref.get('sha256'):
                 raise ValueError('evidence hash mismatch')
             refs[rel] = ref['sha256']

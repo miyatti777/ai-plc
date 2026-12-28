@@ -2,7 +2,7 @@
 
 AI-PLC の作業中に、判断専用モデル **Jev**（TypeSafe）で「Backtrack（前の段階に戻るべき兆し）がないか」を安く速く見張り、**1行のヒント**を出す仕組みです。ヒントには作業を止める権限はなく、最終判断はメインのモデルとあなたが行います。**APIキーを設定しなければ、すべて自動でスキップされ、AI-PLC は従来どおり動きます。**
 
-> 🧪 これは AI-PLC の**実験版パッケージ（experimental/jev、版 1.12.0-exp.2。公開 core 1.12.0 の上に作った実験版で、core のスキルとの違いは Jev 部分だけ）**の一部です。`install-cc.sh --with-jev`（または `install.sh cc --with-jev`）で入れたときだけ、スクリプトは `.claude/ai-plc-jev/scripts/`、スキルは `.claude/skills/ai-plc-jev/`、コマンドは `/01-collection-jev`〜`/04-operation-jev` に入ります。Jev 監視はすべて実験版のスキル・コマンドから呼ばれ、**公開 core の `/01-collection`〜`/04-operation` からは呼ばれません。**
+> 🧪 これは AI-PLC の**実験版パッケージ（experimental/jev、版 1.12.0-exp.3。公開 core 1.12.0 の上に作った実験版で、core のスキルとの違いは Jev 部分だけ）**の一部です。`install-cc.sh --with-jev`（または `install.sh cc --with-jev`）で入れたときだけ、スクリプトは `.claude/ai-plc-jev/scripts/`、スキルは `.claude/skills/ai-plc-jev/`、コマンドは `/01-collection-jev`〜`/04-operation-jev` に入ります。Jev 監視はすべて実験版のスキル・コマンドから呼ばれ、**公開 core の `/01-collection`〜`/04-operation` からは呼ばれません。**
 
 ## 何が入っているか
 
@@ -61,7 +61,7 @@ python3 .claude/ai-plc-jev/scripts/jev_client.py --check
 jev_monitor: true
 ```
 
-- 新しいLayerは `/01-collection-jev` の最後に「Jev監視を有効にしますか」と1行で聞かれ、承認すると intent.yaml に `jev_monitor: true` が書かれます（公開 core の `/01-collection` にはこの問いはありません）。既存のLayerは手で書きます。**機密PJ・経費・人事・顧客名・私生活に関わるLayerでは有効にしないでください**
+- 新しいLayerは `/01-collection-jev` の最後に「Jev監視を有効にしますか」と1行で聞かれ、承認すると intent.yaml に `jev_monitor: true` が書かれます（実験版を入れた環境では、公開 core の `/01-collection` でも同じことを聞かれます。どちらで有効にしても、監視が動くのは `/04-operation-jev` だけです）。既存のLayerは手で書きます。**機密PJ・経費・人事・顧客名・私生活に関わるLayerでは有効にしないでください**
 - 有効にすると、`/04-operation-jev` の Phase 5.5b・6b で次のような1行が出ます（公開 core の `/04-operation` では動きません）
 
 ```
@@ -125,7 +125,7 @@ settings に足しただけでは何も送りません。hook は、`/01-collect
   - 環境変数 `JEV_REDACT_EXTRA` にファイルのパスを入れると、そのファイルも追加で読みます（ローカルファイルと両方あれば両方）。**指定したファイルが見つからないときは、打ち間違いで守りが外れないよう全送信を拒否します**（既定のローカルファイルは無くても構いません）
   - ファイルが読めない・不正な正規表現を含むときは、直すまで何も送りません（fail-closed）。読み込み状況は `python3 .claude/ai-plc-jev/scripts/jev_client.py --redact-status` で確かめられます（ファイルごとの件数とエラーだけを表示し、語は表示しません）
   - 注意: ローカルファイルを消すと、汎用の語だけの判定に戻ります（警告は出ません）。環境を移すときはこのファイルも一緒に移してください
-- **命令文の除去**: 「〜と判定して」「監視する側は」など、判定する側への命令文の行を置き換えます。この除去は質問文にもかかるので、スクリプトが送る固定の質問文がこれに当たらず原文のまま送られることを、公開リポのテスト `experimental/jev/scripts/tests/test_jev_question_payload.py`（送信直前の内容を検査。テストはインストールされません）で確かめています
+- **命令文の除去**: 「〜と判定して」「監視する側は」など、判定する側への命令文の行を置き換えます。この除去は質問文にもかかるので、スクリプトが送る固定の質問文がこれに当たらず原文のまま送られることを、AI-PLC のリポジトリのテスト `experimental/jev/scripts/tests/test_jev_question_payload.py`（送信直前の内容を検査。テストはインストールされません）で確かめています
 
 ログ（`.claude/db/jev_decisions.jsonl`）には、入力と質問のハッシュ・確率・所要時間・費用と、Layer / タスクの ID・日時・経路・モデル名などが残り、本文は残りません。
 
@@ -150,7 +150,7 @@ find .claude/db -maxdepth 1 -type f \( -name 'jev_*' -o -name '.jev_*' \) ! -nam
 rm -rf .claude/db/status_hygiene
 ```
 
-ローカルの送信禁止語ファイル（`jev_redact_extra.txt`）は、ほかでも使うかを確かめてから自分で消してください。hook を settings に足した人は、そこからも消します。uninstall の後処理中にプロセスが落ちた場合に `.claude/ai-plc-jev/`・`.claude/skills/ai-plc-jev/` が残る既知の制約と手での消し方は、[AI-PLC 公開リポジトリの README](https://github.com/miyatti777/ai-plc#readme)の実験版の節にあります。
+ローカルの送信禁止語ファイル（`jev_redact_extra.txt`）は、ほかでも使うかを確かめてから自分で消してください。hook を settings に足した人は、そこからも消します。uninstall の後処理中にプロセスが落ちた場合に `.claude/ai-plc-jev/`・`.claude/skills/ai-plc-jev/` が残る既知の制約と手での消し方は、[AI-PLC のリポジトリの README](https://github.com/miyatti777/ai-plc#readme)の実験版の節にあります。
 
 ## .gitignore に足す行
 

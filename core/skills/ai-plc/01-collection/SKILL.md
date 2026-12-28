@@ -9,7 +9,7 @@ description: ai_plc_collection - AI-PLC Stage 1。Execution Contextを確立し�
 
 **共通規約:** 命名は RUL_plc_system §6 / 完了報告は RUL_plc_session §7（4パート・説明の詳しさは §7.0）/ Phase遷移通知は §8 / Mob CP出力と質問UIは §9・§9.1 に従う。
 
-**ライブ表示:** ライブ表示（BacklogLive）は任意。`tools/BacklogLive/server.py`（公開版では `experimental/backlog-live` を手でコピーしたもの）があるときだけ、対象 Layer の scope_id が決まった時点で `http://localhost:8770/?layer=<scope_id>` を開く（サーバが動いていなければ `python3 tools/BacklogLive/server.py --no-browser` をバックグラウンドで起動する。Claude Code デスクトップで `.claude/launch.json` に `backlog-live` があればそのプレビューで開く。本人が「開かないで」と言ったとき・サブエージェントとして実行中は開かない）。無いとき・起動や表示ができないとき（ポート 8770 が使用中など）は何もせずに続ける（止めない）。
+**ライブ表示:** ライブ表示（BacklogLive）は任意。`tools/BacklogLive/server.py`（公開版では `experimental/backlog-live` を手でコピーしたもの）があるときだけ、対象 Layer の scope_id が決まった時点で `http://localhost:8770/?layer=<scope_id>` を開く（サーバが動いていなければ `python3 tools/BacklogLive/server.py --no-browser` をバックグラウンドで起動する。Claude Code デスクトップで `.claude/launch.json` に `backlog-live` があればそのプレビューで開く。本人が「開かないで」と言ったとき・サブエージェントとして実行中は開かない）。無いとき・起動や表示ができないとき（ポート 8770 が使用中など）は何もせずに続ける（止めない）。細かい手順は [live-viewer.md](../references/live-viewer.md)。
 
 **自動完走モード:** セッション中に RUL_plc_session §10 を指す /goal があるときは §10 に従い、Phase 7 も待たずに進める（無ければ本 SKILL のとおり止まる）。Phase 1 で RUL_plc_adaptive §0 の①に当たった場合と、complex・platform_builder と判定した場合は停止する。明示 force は §10.1。
 
@@ -74,10 +74,14 @@ mode: direct                  # direct / platform_builder
 explanation: {level: reasoned} # 任意。入力/本人希望優先。未回答時の既定であって本人の選択ではない
 owner: "[Owner]"
 deadline: "YYYY-MM-DD"
+# classification:             # 任意。要るものだけ書く
+#   affiliation: private      # 私生活の案件は private、仕事は company など。本人専用情報の読み分けに使う（RUL_plc_system §22）。会社の人が見る案件かどうか（`boundary`）は、これとは別に確かめる
+#   content_handling: local-only  # 本人が「中身は LocalLLM 限定」と決めたときだけ（クラウドの AI に見せない）。親の案件に付いていれば子にも必ず書く
 parent_scope: null
 sub_agent_scopes: []          # Stage 2で生成
 sync_targets: []              # Phase 6.5で設定（スキーマ: RUL_plc_system §9）
-jev_monitor: false            # Phase 6.5で判定。trueのLayerのみ04-operationがJev監視を呼ぶ（opt-in）
+jev_monitor: false            # Phase 6.5で判定（実験版を入れた環境だけ）。Jev監視を呼ぶのは実験版の /04-operation-jev だけ（opt-in）
+# inbound: {sources: [<.ai-plc/inbound_sources.yaml の id>], filters: {keywords: [], participants: [], since: null}}   # 利用者が「この情報源を使う」と言ったときだけ書く（plc-meeting）。場所・公開範囲は書かない
 request_provenance:
   original_request: {text: "[原文]", source: "[出典]"}
   explicit_changes: []
@@ -92,16 +96,19 @@ add-project が `SCOPE_ALREADY_EXISTS`（終了コード2）を返したら次�
 
 ### Phase 4: Context Collection
 
-RUL_plc_system §16 の優先順位で収集する。**内部・既存資産を最優先**し、利用可能なものだけ使う（未接続MCP・未導入ツールは黙ってスキップ）。各収集は §17 に従い件数を絞る（LIMIT必須）。
+RUL_plc_system §16 の優先順位で収集する。**内部・既存資産を最優先**し、利用可能なものだけ使う（未接続MCP・未導入ツールは黙ってスキップ）。各収集は §17 に従い件数を絞る（LIMIT必須）。本人専用情報は RUL_plc_system §22 の発動条件に当たるときだけ [personal-knowledge.md](../references/personal-knowledge.md) に従って読む。
+
+**LocalLLM限定の案件:** 本人が「LocalLLM 限定」と言ったとき、または親の案件に `content_handling: local-only` があるときは、中身に当たる資料を下の 1〜8 で検索・取得しない。`Context/` には進め方に要る一般の情報だけを書き、案件名・目的・完了条件に名前や事情を書かない（進め方は [plc-local](../../plc-local/SKILL.md)）。
 
 1. **ワークスペース横断検索** — Flow日付フォルダ・Stock/programs を起点に、Grep/Glob で全域を串刺し検索。`serena` 等のセマンティック検索が使えれば意味的に近い過去成果物も拾う
 2. **Project Registry照会** — `.claude/db/plc_query.py` で `projects` を Goalキーワード検索し、関連PJ・親PJ・同ドメインの過去PJ（scope_id/goal/status）を引く
 3. **wiki検索** — `.claude/wiki/index.md` を読み、Goalに関連する概念ページ（設計知見・学び・バグパターン・矛盾フラグ）を拾う
 4. **native memory参照** — ユーザーモデル・好み・参照を踏まえる（§7準拠）。関連 PJ の経緯は 1・2（横断検索・Registry）で Layer から引く
 5. **接続済みMCP/検索ツールの動的活用** — 環境に接続された検索系（Notion / Drive / Gmail / serena 等のMCP）を検出して使う。無ければスキップ。GitHubは `gh` CLI が確実
-6. Standard/Complex で内部が不足する場合のみ **外部Web検索**で補う
-7. sub_agent_scope では親のContext Storeを読み込み、Context Cascade 3分類（RUL_plc_system §2）で継承
-8. `Context/` にカテゴリ別ドキュメントとして格納（例: 01_関連PJ・既存知見.md / 02_技術・制約.md / 03_関連リンク集.md）。各Context冒頭に**収集元**（Registry/wiki/横断/MCP/Web）を明記する。**wiki と native memory は、見たものを名前つきで1行ずつ書く:** `wiki: [slug]（[節名 or 日付]）→ 使った: [何に] / 該当なし` ・ `memory: [ファイル名] → 使った: [何に] / 該当なし`（見なかったら「wiki: 見ていない」）
+6. **会議の情報源** — intent に `inbound` があるときだけ（自動完走中は `inbound` を新しく書かない）。[plc-meeting](../../plc-meeting/SKILL.md) の手順で `python3 .claude/skills/plc-meeting/plc_meeting.py --layer <Layer>` を実行して候補を示し、利用者が取り込むと言ったら `--write` で `Documents/meetings/` に置く。context.yaml には `<target_subdir>/index.md` を1件だけ載せる。設定が無い・届かない・公開範囲が合わないときは、1行の案内だけで進む（止めない）
+7. Standard/Complex で内部が不足する場合のみ **外部Web検索**で補う
+8. sub_agent_scope では親のContext Storeを読み込み、Context Cascade 3分類（RUL_plc_system §2）で継承
+9. `Context/` にカテゴリ別ドキュメントとして格納（例: 01_関連PJ・既存知見.md / 02_技術・制約.md / 03_関連リンク集.md）。各Context冒頭に**収集元**（Registry/wiki/横断/MCP/Web）を明記する。**wiki と native memory は、見たものを名前つきで1行ずつ書く:** `wiki: [slug]（[節名 or 日付]）→ 使った: [何に] / 該当なし` ・ `memory: [ファイル名] → 使った: [何に] / 該当なし`（見なかったら「wiki: 見ていない」）
 
 **Goal の明確化と Inception との役割分担:** Context 収集後も Goal・成功条件・根本的な範囲が曖昧で、その違いが仕事を変える場合だけ RUL_plc_session §9 に従って確認する（自動完走中は §10 の仮定・停止規約を優先）。Goal 内のタスクの粒度・優先・範囲外・受け手に関する分解の未決定は Context に残して Inception Phase 1.5 へ渡す。資料から答えが出ることや、既に確定した Goal は聞き直さない。
 
@@ -135,7 +142,7 @@ inheritance_rules:
 
 intent.yamlのsync_targetsを設定する: ユーザー指定の同期先があればそれを、なければデフォルト（`.claude/db/ai_plc.db` の projects テーブル、push — RUL_plc_system §9。タスクは同期しない）を自動設定し、「📊 External Sync設定: [設定内容]」とログ出力する。「同期不要」と明言された場合のみ `[]` のまま。Notion 同期はこの Layer のページを root にした専用 nsync ワークスペースで（広域に相乗りしない。機密 Context は `exclude_paths` へ）。
 
-**Jev監視（opt-in）の判定:** 既定は `jev_monitor: false`。Goal・Contextが外部送信禁止の区分（機密PJ・経費/finance・人事/キャリア・顧客名/人名・趣味/私生活）に当たらない場合だけ、Phase 7の確認表示で「Jev監視（Backtrackの異常ヒント、外部API送信あり）を有効にするか」を1行で示し、承認されたら `true` にする（自動完走中もこの承認は自動で出さない）。該当する場合は提示せず `false` のまま（理由を1行ログ）。仕組みはRUL_plc_adaptive §5 実行ルール6。
+**Jev監視（opt-in）の判定（実験版を入れた環境だけ）:** 既定は `jev_monitor: false`。`.claude/ai-plc-jev/`（installer の `--with-jev`）が無ければ、聞かずに `false` のまま進む。あれば、Goal・Contextが外部送信禁止の区分（機密PJ・経費/finance・人事/キャリア・顧客名/人名・趣味/私生活）に当たらない場合だけ、Phase 7の確認表示で「Jev監視（Backtrackの異常ヒント、外部API送信あり）を有効にするか」を1行で示し、承認されたら `true` にする（自動完走中もこの承認は自動で出さない）。`true` にしたら、監視が動くのは Stage 4 を `/04-operation-jev` で回したときだけ（core の `/04-operation` は呼ばない）と添える。該当する場合は提示せず `false` のまま（理由を1行ログ）。仕組みはRUL_plc_adaptive §5 実行ルール6。
 
 ### Phase 7: Mob Checkpoint（停止）
 
@@ -164,7 +171,7 @@ intent.yamlのsync_targetsを設定する: ユーザー指定の同期先があ�
 - **止める条件:** どちらかの記録が pending のままなら手順4と同じ（Inception・Operation は Hold。pending の間は自動完走の /goal を出さない）。アドオンを改版して binding を作り直しても、初期化の型と道具が変わっていなければ、done の記録はそのまま使える（記録の `form_sha256`・`tools_sha256` が今の binding と同じなら、addon_version が違っても通る。記録は書き換えない）。案内・共通の約束の変更は照らされないので、その変更が初期化で作るものに影響するときは、やり直すかを本人に確かめる。初期化の型か道具が変わった・型が替わった・`form_sha256` の無い記録のときは、記録と食い違って初期化の型を読む段も Hold になるので、新しい addon_id・addon_version・form_id で `state: pending` の記録を作り直してから手順2へ進む（同じ版の done を pending に戻すことはしない）
 - **操作ごとのコマンド（任意）:** アドオンが操作の宣言に `command_prefix` を書いているとき（判定関数の返却の `case_addons[].command_prefix`）は、初期化の後に「`/plc-addon-op --commands` で、操作ごとのコマンドを作れる」と1行案内する（ここでは作らない。作るのは plc-addon-op の手順で、本人の確定の後）
 
-**YamlViewer（任意）:** `tools/YamlViewer/server.py`（公開版では `experimental/yaml-viewer` を手でコピーしたもの）があり、`tools/YamlViewer/VERSION` が 0.2.0-alpha 以降で、手順3の初期化の後に参照先が作った箱（`Sheets/` など）があれば、`http://127.0.0.1:8772/?layer=<scope_id>` を開く。開く前に `curl -s --max-time 2 "http://127.0.0.1:8772/api/find?layer=<scope_id>"` が `"ok": true` を返すことを確かめる（応答が無ければ `python3 tools/YamlViewer/server.py --no-browser` をバックグラウンドで起動し、1秒おきに3回まで同じ curl を試す。Claude Code デスクトップで `.claude/launch.json` に `yaml-viewer` があればそのプレビューで起動する）。本人が「開かないで」と言ったとき・サブエージェントとして実行中は開かない。開いたら、初期化の結果を伝える応答に URL を1行添える。ツールが無いとき・版が古いとき・初期化が失敗したとき・保留のとき・起動や表示ができないとき（ポート 8772 が使用中、`"ok": true` が返らない＝前の版のサーバが動いている・Layer が見つからない・同じ scope_id の Layer が複数ある〔0.3.0-alpha 以降は候補が返る〕、など）は何もせずに続ける（止めない。動いているサーバは止めない）。
+**YamlViewer（任意）:** `tools/YamlViewer/server.py`（公開版では `experimental/yaml-viewer` を手でコピーしたもの）があり、`tools/YamlViewer/VERSION` が 0.2.0-alpha 以降で、手順3の初期化の後に参照先が作った箱（`Sheets/` など）があれば、`http://127.0.0.1:8772/?layer=<scope_id>` を開く。開く前に `curl -s --max-time 2 "http://127.0.0.1:8772/api/find?layer=<scope_id>"` が `"ok": true` を返すことを確かめる（応答が無ければ `python3 tools/YamlViewer/server.py --no-browser` をバックグラウンドで起動し、1秒おきに3回まで同じ curl を試す。Claude Code デスクトップで `.claude/launch.json` に `yaml-viewer` があればそのプレビューで起動する）。本人が「開かないで」と言ったとき・サブエージェントとして実行中は開かない。開いたら、初期化の結果を伝える応答に URL を1行添える。ツールが無いとき・版が古いとき・初期化が失敗したとき・保留のとき・起動や表示ができないとき（ポート 8772 が使用中、`"ok": true` が返らない＝前の版のサーバが動いている・Layer が見つからない・同じ scope_id の Layer が複数あり、候補の `at` でも決まらない〔0.3.0-alpha 以降〕、など）は何もせずに続ける（止めない。動いているサーバは止めない）。細かい手順は [yaml-viewer.md](../references/yaml-viewer.md)。
 
 `mode_init` の無い旧い Layer は今までどおり扱い、一括で書き足さない。
 
@@ -182,4 +189,4 @@ BT-B（ゴールドリフト）/ BT-C（全完了GAP分析）/ 本人の明示�
 intent.yaml / context.yaml / Context/（常に） / backlog.yaml（空で初期生成） / variables.yaml（platform_builder時のみ）→ Stage 2: /02-inception へ。
 
 ---
-**作成日:** 2026-04-06 ｜ **更新日:** 2026-11-25 ｜ **バージョン:** 3.1（方式〔work_method〕を必須に: Phase 4.5 で聞き、答えが無ければ Phase 7 の手順5で目録の既定を記録して `--require-method` で確かめる。公開版に無い分類〔classification〕の欄と手順を外した）／3.0（PM の選択は addons の同梱の1件で書く（雛形）／方式の判定を目録と判定関数へ（読み方は同じ）／軽量化: 10/1 版（v2.7）を土台に、AIPM/DevStyle/アドオンの契約本文を外し、発動条件3つ（work_style / dev_style / addons）と1行参照だけを残す。request_provenance・explanation・cancelled の再開案内・Phase 7 の質問UIは要点だけ保持。以前の版履歴は git）
+**作成日:** 2026-04-06 ｜ **更新日:** 2026-12-28 ｜ **バージョン:** 3.2（intent の雛形に任意の `classification`・`inbound` を、Phase 4 に会議の情報源・LocalLLM限定の案件・本人専用情報の読み方を足した）／3.1（方式〔work_method〕を必須に: Phase 4.5 で聞き、答えが無ければ Phase 7 の手順5で目録の既定を記録して `--require-method` で確かめる。分類〔classification〕の必須の手順を外した）／3.0（PM の選択は addons の同梱の1件で書く（雛形）／方式の判定を目録と判定関数へ（読み方は同じ）／軽量化: 10/1 版（v2.7）を土台に、AIPM/DevStyle/アドオンの契約本文を外し、発動条件3つ（work_style / dev_style / addons）と1行参照だけを残す。request_provenance・explanation・cancelled の再開案内・Phase 7 の質問UIは要点だけ保持。以前の版履歴は git）

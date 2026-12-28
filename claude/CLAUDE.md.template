@@ -19,6 +19,7 @@ This project uses AI-PLC (AI Product Lifecycle) as the primary workflow system.
 - `context.yaml` — Context Manifest
 - `.claude/rules/ai-plc-*.md` — ルール群
 - `.claude/skills/ai-plc/` — スキル群
+- `.claude/db/README_quick.md` — Layer を作らない軽い頼みごとの記録（quick。既定では切ってある）
 
 ### Working Directory
 

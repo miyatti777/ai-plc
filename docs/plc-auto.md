@@ -40,7 +40,7 @@ Goalツールが無ければ、コピペ用 `/goal <固定本文>` を表示し�
 
 Layerを決められない、complex/platform_builder、SubLayerの分解、BT-A、Backtrack必要、⭐無し、2回直してもP0〜P2が残る、保留操作が無いと先へ進めない、人のタスクだけが残る場合などは `⛔ 自動完走を停止: <理由>` と残件・再開方法を示します。停止表示だけでnative Goalをcompleteやpausedにしません。Goalの解除は利用可能な環境の `/goal clear` 等の管理機能を利用者が実行します。
 
-`pipeline_variant: jev` でも通常版Stageを使います。凍結中の `-jev` 実験版を起動せず、監視opt-inを自動承認しません。
+`pipeline_variant: jev` でも通常版Stageを使います。Jev 監視を使う `/0N-*-jev`（実験版を `--with-jev` で入れたとき）は利用者が自分で打つものなので起動せず、監視opt-inを自動承認しません。
 
 ## 60ターンと測定の限界
 

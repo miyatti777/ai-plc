@@ -4,6 +4,7 @@
 # - 会社名・顧客名のように名前そのものが機密のものは、キーを c1 のような意味の無い値にし、
 #   表示名（label）はこのローカルのファイルにだけ書く。confidential: true で画面共有モードでも伏せる
 # - keywords は既存 PJ への後付け（classify.py suggest）の推定にだけ使う（name・goal・フォルダ名に部分一致）
+# - 実行環境（executor）と中身の扱い（content_handling: local-only）は決まった値なので、ここには書かない（classify.py vocab で見られる）
 version: 1
 affiliation:
   private:

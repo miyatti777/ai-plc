@@ -204,6 +204,7 @@ def _operations(case, binding, read_roots, common_root):
     """Operations the case addon declares in its common file (contract v0.10): (declaration or None, note or None).
 
     The declaration is {"operations": [...], "command_prefix": str or None} (command_prefix: contract v0.12).
+    An operation carries ask_examples only when the addon declares them (contract v0.13).
 
     Never raises: an unreadable or invalid declaration gives no operations and one note (the stage that reads an
     operation form, plc_addon.py --stage addon_operation, is the one that Holds). A list, never a permission.

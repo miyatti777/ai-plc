@@ -21,6 +21,8 @@ AI-PLC は、プロジェクト横断の台帳とタスクをローカル SQLite
 | `project_lifecycle.py` | Project の中止（`cancelled`）と再開。`plc-lifecycle` スキルから使う |
 | `plc_explain.py` | 案件ごとの説明の詳しさ（`intent.explanation.level`）の表示と保存 |
 | `business_registry.py` | 業務Project の表（Program・業務Project・所属・AI-PLC 案件とのつながり）を作り、行を足す。AIPM の箱の保存先を決めるのに使う。前提は Identity v2.0（下の「Identity v2.0 への移行」） |
+| `quick_items.py`・`scope_ids.py` | Layer を作らない軽い頼みごと（quick）の記録と一覧・番号。`plc_query.py quick` から使う。既定では切ってある（[README_quick.md](README_quick.md)） |
+| `quick_catch.py` | 終わった頼みごとを quick へ1回で残す。Claude Code の Stop hook からも呼べる（設定は自分で足す。[README_quick.md](README_quick.md)） |
 | `shared_stock.py` | 共有 Stock の書き込みの手順（試験用の一時の置き場と、発行ファイルで1組に絞った本番の置き場）。業務Project の表は読むだけで書かない |
 
 ## セットアップ
@@ -59,6 +61,8 @@ python3 .claude/db/plc_query.py tasks L-1234    # 特定Scopeのタスク
 python3 .claude/db/plc_query.py dashboard       # ダッシュボード
 python3 .claude/db/plc_query.py sql "SELECT ..."  # 任意SQL
 python3 .claude/db/plc_query.py add-project L-1234 "名前" "Goal"   # プロジェクトを登録
+python3 .claude/db/plc_query.py classification [L-1234]   # 分類の一覧（読むだけ）
+python3 .claude/db/plc_query.py quick help      # 軽い頼みごとの記録（既定では切ってある。README_quick.md）
 ```
 
 Project の中止（`cancelled`）への出入りは `project_lifecycle.py`（`plc-lifecycle` スキル）だけで行います。`plc_query.py sql` で `cancelled` に変える・戻す文は、終了コード 3（`PROJECT_LIFECYCLE_COMMAND_REQUIRED`）で取り消されます。
@@ -177,4 +181,6 @@ Identity v2.0 は、各 Project に変わらない ID（`sync_uid`）と、そ�
 
 - `projects`: scope_id / name / goal / owner / status（planned・active・completed・paused・cancelled。`cancelled` は Goal 未達のまま意図して中止した Project） / mode / depth / system / parent_scope / deadline …。Identity v2.0 の後は workspace_id・sync_uid・ownership_epoch・identity_version も
 - `tasks`: task_id / scope_id / name / status / type / priority / estimate_days / output_url / completed_at …。新しく作った DB の status は Notion と同じ日本語（未着手・進行中・完了）。v1.14.0 までの公開版で作った DB の英語の status も `plc_query.py` はそのまま数えます
+- `project_classification`・`task_execution`: 分類の写し（正本は各 Layer の intent.yaml の `classification` と backlog.yaml の `executed_by`）。`executor`・`executed_by` は claude-code・codex・cursor・local-llm（手元で動かす LLM）。`content_handling` は `local-only`（中身は手元の LLM 限定。クラウドの AI に見せない）か空（指定なし）。**見分けるための印で、これだけでは読み取りを防げない**。`plc_query.py classification` で見て、Registry ビューアの `classify.py` で書く。v2.8.0 までに作った DB は `classify.py migrate --yes` で新しい形に作り直す（行は残る。先に控えを取る）
+- `quick_items`: quick の一覧。`quick init --yes` を実行したときだけ作る。Notion には同期しない
 - `_metadata`: schema_version・タスク同期の凍結の印（`task_sync_frozen`）など

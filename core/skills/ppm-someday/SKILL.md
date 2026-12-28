@@ -11,7 +11,7 @@ description: AI-PLCの「いつかやるPJストック」。思いついた将�
 
 - **ためる:** 思いつきを1行で Registry（`.claude/db/ai_plc.db` の projects）に置く。仮ID `S-MMDD`（同じ日の2件目から `S-MMDD-2` …）が自動で付き、状態は `planned`。Layer フォルダは作らない
 - **見る:** ストック（`planned` かつ `S-` 始まり）を登録日の古い順に一覧する
-- **始める:** 1件選ぶと、ストック行を `completed` に閉じ、`/01-collection` のコピペ用プロンプトを出す（実験版 `-jev` は凍結中）。正式な `L-MMDD` は Collection が新しく採る
+- **始める:** 1件選ぶと、ストック行を `completed` に閉じ、`/01-collection` のコピペ用プロンプトを出す（core のコマンドは本体版を出す。Jev 監視を使うなら、実験版を `--with-jev` で入れたときに `/01-collection-jev` を本人が自分で打つ）。正式な `L-MMDD` は Collection が新しく採る
 - **戻す:** 始めるのをやめたときは、ストックに戻す
 
 ストックは `aiplc_status_audit.py`（ステータス点検）には出ない。

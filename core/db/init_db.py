@@ -356,54 +356,61 @@ def _record_notion_db_ids(conn):
                 "INSERT OR REPLACE INTO _metadata (key, value) VALUES (?, ?)", (key, value))
 
 
-CLASSIFICATION_EXECUTORS = ("claude-code", "codex", "cursor")  # experimental/registry-viewer/classify.py と同じ
+CLASSIFICATION_EXECUTORS = ("claude-code", "codex", "cursor", "local-llm")  # experimental/registry-viewer/classify.py と同じ。local-llm は手元で動かす LLM
+CLASSIFICATION_CONTENT = ("local-only",)  # 中身の扱い。local-only＝中身は手元の LLM 限定（クラウドの AI に見せない）。値なし＝指定なし
+
+
+def _classification_ddl():
+    """分類の表の定義（作るときと作り直すときで同じものを使う）"""
+    executors = ",".join("'%s'" % e for e in CLASSIFICATION_EXECUTORS)
+    content = ",".join("'%s'" % e for e in CLASSIFICATION_CONTENT)
+    return {"project_classification": f"""project_classification (
+            scope_id    TEXT PRIMARY KEY,
+            affiliation TEXT,
+            kind        TEXT,
+            executor    TEXT CHECK(executor IS NULL OR executor IN ({executors})),
+            content_handling TEXT CHECK(content_handling IS NULL OR content_handling IN ({content})),
+            source      TEXT NOT NULL DEFAULT 'intent' CHECK(source IN ('intent','backfill')),
+            updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+        )""", "task_execution": f"""task_execution (
+            scope_id    TEXT NOT NULL,
+            task_id     TEXT NOT NULL,
+            executed_by TEXT NOT NULL CHECK(executed_by IN ({executors})),
+            updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+            PRIMARY KEY (scope_id, task_id)
+        )"""}
 
 
 def create_classification_tables(conn):
     """分類情報の別表。projects / tasks とは別に持つ: projects / tasks に列を足すと
     _validate_schema_inventory（Identity v2 移行の前の検査）が止まるため。何度実行しても同じ（IF NOT EXISTS）。
     正本は intent.yaml の classification と backlog.yaml の executed_by で、ここは写し（classify.py sync）。"""
-    executors = ",".join("'%s'" % e for e in CLASSIFICATION_EXECUTORS)
-    conn.executescript(f"""
-        CREATE TABLE IF NOT EXISTS project_classification (
-            scope_id    TEXT PRIMARY KEY,
-            affiliation TEXT,
-            kind        TEXT,
-            executor    TEXT CHECK(executor IS NULL OR executor IN ({executors})),
-            source      TEXT NOT NULL DEFAULT 'intent' CHECK(source IN ('intent','backfill')),
-            updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-        );
-        CREATE TABLE IF NOT EXISTS task_execution (
-            scope_id    TEXT NOT NULL,
-            task_id     TEXT NOT NULL,
-            executed_by TEXT NOT NULL CHECK(executed_by IN ({executors})),
-            updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-            PRIMARY KEY (scope_id, task_id)
-        );
-    """)
+    conn.executescript("".join(f"CREATE TABLE IF NOT EXISTS {ddl};\n" for ddl in _classification_ddl().values()))
     conn.commit()
 
 
 def outdated_classification_tables(conn):
-    """分類の表のうち、executor・executed_by の CHECK に今の CLASSIFICATION_EXECUTORS の値が足りない表の名前。
+    """分類の表のうち、CHECK に今の値が足りないか、中身の扱いの列が無い表の名前。
     表が無いものは数えない（create_classification_tables で今の定義で作られる）"""
     out = []
     for name in ("project_classification", "task_execution"):
         row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone()
-        if row and any(f"'{e}'" not in row[0] for e in CLASSIFICATION_EXECUTORS):
+        need = [f"'{e}'" for e in CLASSIFICATION_EXECUTORS]
+        if name == "project_classification":
+            need += ["content_handling", *(f"'{e}'" for e in CLASSIFICATION_CONTENT)]
+        if row and any(e not in row[0] for e in need):
             out.append(name)
     return out
 
 
 def migrate_classification_executors(conn):
-    """古い CHECK の分類の表を、今の CLASSIFICATION_EXECUTORS で作り直す（SQLite は CHECK を変えられないため、
+    """古い形の分類の表を、今の定義で作り直す（SQLite は CHECK を変えられないため、
     名前を変えて今の定義で作り、行をそのまま移して古い表を消す）。1つのトランザクションで行い、失敗したら元に戻る。
     戻り値: {表の名前: (移す前の行数, 移した後の行数)}"""
     tables = outdated_classification_tables(conn)
     if not tables:
         return {}
-    cols = {"project_classification": "scope_id, affiliation, kind, executor, source, updated_at",
-            "task_execution": "scope_id, task_id, executed_by, updated_at"}
+    ddl = _classification_ddl()
     counts = {}
     iso = conn.isolation_level
     conn.isolation_level = None
@@ -413,24 +420,10 @@ def migrate_classification_executors(conn):
             for name in tables:
                 counts[name] = [conn.execute(f"SELECT COUNT(*) FROM {name}").fetchone()[0], None]
                 conn.execute(f"ALTER TABLE {name} RENAME TO {name}__before_migration")
-            executors = ",".join("'%s'" % e for e in CLASSIFICATION_EXECUTORS)
-            ddl = {"project_classification": f"""CREATE TABLE project_classification (
-            scope_id    TEXT PRIMARY KEY,
-            affiliation TEXT,
-            kind        TEXT,
-            executor    TEXT CHECK(executor IS NULL OR executor IN ({executors})),
-            source      TEXT NOT NULL DEFAULT 'intent' CHECK(source IN ('intent','backfill')),
-            updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-        )""", "task_execution": f"""CREATE TABLE task_execution (
-            scope_id    TEXT NOT NULL,
-            task_id     TEXT NOT NULL,
-            executed_by TEXT NOT NULL CHECK(executed_by IN ({executors})),
-            updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-            PRIMARY KEY (scope_id, task_id)
-        )"""}
             for name in tables:
-                conn.execute(ddl[name])
-                conn.execute(f"INSERT INTO {name} ({cols[name]}) SELECT {cols[name]} FROM {name}__before_migration")
+                conn.execute("CREATE TABLE " + ddl[name])
+                cols = ", ".join(r[1] for r in conn.execute(f"PRAGMA table_info({name}__before_migration)"))  # 前の表にある列を全部移す
+                conn.execute(f"INSERT INTO {name} ({cols}) SELECT {cols} FROM {name}__before_migration")
                 conn.execute(f"DROP TABLE {name}__before_migration")
                 counts[name][1] = conn.execute(f"SELECT COUNT(*) FROM {name}").fetchone()[0]
                 if counts[name][0] != counts[name][1]:

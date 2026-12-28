@@ -2,9 +2,9 @@
 """classify.py（Registry の分類情報）の回帰テスト。一時 DB・一時 Layer・一時語彙だけを使う。
 
     python3 -m unittest discover -s .claude/db/tests -p "test_classify.py"                 # プロジェクトで
-    python3 -m unittest discover -s experimental/registry-viewer/tests -p "test_classify.py" # 公開リポの checkout で
+    python3 -m unittest discover -s experimental/registry-viewer/tests -p "test_classify.py" # AI-PLC のリポジトリの checkout で
 
-init_db.py（スキーマ）と aiplc_status_audit.py（Layer 探索）は、プロジェクトの配置か公開リポの配置から探す
+init_db.py（スキーマ）と aiplc_status_audit.py（Layer 探索）は、プロジェクトの配置かAI-PLC のリポジトリの配置から探す
 （環境変数 AIPLC_INIT_DB・AIPLC_STATUS_AUDIT でも指定できる）。見つからなければ skip。
 """
 import contextlib
@@ -16,6 +16,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
@@ -69,7 +70,7 @@ class Base(unittest.TestCase):
         conn = sqlite3.connect(self.db)
         with contextlib.redirect_stdout(io.StringIO()):
             init_db.create_schema(conn)
-        classify.create_tables(conn)  # 公開版の init_db.py は分類の表を作らない
+        classify.create_tables(conn)  # init_db.py が分類の表を作らない版でも同じに動くように
         conn.close()
         (self.root / "vocab.yaml").write_text(VOCAB, encoding="utf-8")
         self._env = os.environ.get("AIPLC_CLASSIFICATION_VOCAB")
@@ -127,7 +128,7 @@ class TableTests(Base):
     def test_ddl_matches_init_db(self):
         """classify.py の DDL と init_db.create_classification_tables が同じ表を作る（2か所の定義をずらさない）"""
         if not hasattr(init_db, "create_classification_tables"):
-            self.skipTest("この init_db.py には分類の表の定義が無い（公開版）")
+            self.skipTest("この init_db.py には分類の表の定義が無い")
         def schema(fn):
             c = sqlite3.connect(":memory:")
             fn(c)
@@ -153,6 +154,36 @@ class TableTests(Base):
         self.assertTrue(classify.has_tables(conn))
         conn.close()
         self.assertTrue(list((self.root / "st").glob("ai_plc_backup_before_classify_*.db")))
+
+    def test_migrate_with_an_added_column_is_told(self):
+        old = self.root / "old.db"
+        conn = sqlite3.connect(old)
+        conn.execute("CREATE TABLE projects (id INTEGER PRIMARY KEY, scope_id TEXT, name TEXT, goal TEXT)")
+        conn.execute("CREATE TABLE project_classification (scope_id TEXT PRIMARY KEY, affiliation TEXT, kind TEXT, executor TEXT, "
+                     "source TEXT, updated_at TEXT, memo TEXT)")
+        conn.execute("CREATE TABLE task_execution (scope_id TEXT, task_id TEXT, executed_by TEXT, updated_at TEXT)")
+        conn.execute("INSERT INTO project_classification (scope_id, source, updated_at, memo) VALUES ('L-9001', 'intent', 'x', '覚え書き')")
+        conn.commit()
+        conn.close()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), mock.patch.object(classify, "_init_db_module", return_value=init_db):
+            rc = classify.main(["--db", str(old), "--state-dir", str(self.root / "st"), "migrate", "--yes"])
+        self.assertEqual(rc, 2, out.getvalue())
+        self.assertIn("memo", out.getvalue())
+        self.assertIn("ai_plc_backup_before_classify_", out.getvalue())
+        conn = sqlite3.connect(old)
+        self.assertEqual(conn.execute("SELECT memo FROM project_classification").fetchall(), [("覚え書き",)])
+        conn.close()
+
+    def test_unreadable_db_is_told(self):
+        bad = self.root / "bad.db"
+        bad.write_text("x" * 200, encoding="utf-8")
+        for args in (("show",), ("migrate",)):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                rc = classify.main(["--db", str(bad), *args])
+            self.assertEqual(rc, 2, out.getvalue())
+            self.assertIn("エラー", out.getvalue())
 
     def test_executor_check_constraint(self):
         with self.assertRaises(sqlite3.IntegrityError):
@@ -220,6 +251,17 @@ class SyncTests(Base):
         rc, out = self.run_cli("sync", "--layer", str(d), "--yes")
         self.assertIn("語彙に無い", out)
         self.assertEqual(self.q("SELECT count(*) FROM project_classification")[0][0], 0)
+
+    def test_context_cascade_words_are_not_the_mark(self):
+        cascade = "context_cascade: {team: local_only, tone: local_only}\nnote: local_only\n"
+        d = self.layer("L-9005", "cc", "x", extra="classification:\n  kind: dev\n" + cascade)
+        rc, out = self.run_cli("sync", "--layer", str(d), "--yes")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.q("SELECT kind FROM project_classification"), [("dev",)])
+        for n, wrong in enumerate(("handling: local-only\n", "content_handling: local_only\n", "x: {content_handling: local_only}\n")):
+            with self.subTest(wrong=wrong):  # 置き場所の間違いは、今までどおり知らせる
+                d = self.layer(f"L-901{n}", f"w{n}", "x", extra="classification:\n  kind: dev\n" + wrong)
+                self.assertEqual(self.run_cli("sync", "--layer", str(d), "--yes")[0], 1)
 
     def test_sync_all(self):
         self.layer("L-9003", "c", "x", extra="classification:\n  kind: dev\n")

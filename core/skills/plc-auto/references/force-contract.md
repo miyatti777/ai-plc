@@ -13,7 +13,7 @@
 ## 有効期間と対象
 
 - 1回の実行は1つのLayerの正規化した絶対パスに固定する。明示パスを優先し、なければ直前のStage（-jev含む）または直前の話題Layer。両者が異なり確定できない、複数候補、IDの重複なら `⛔ 自動完走を停止: 対象の Layer を決められない`。任意のactive案件を拾わない。Layerがなく本人のGoalがあればCollectionから作り、生成直後に固定する。
-- 現行Jev実験版は凍結中なので `pipeline_variant: jev` も本体版を使う。監視opt-in・accept/rejectを代筆せず、未承認の継続監視を始めない。
+- `pipeline_variant: jev` も本体版を使う（Jev監視を使う `/0N-*-jev` は、実験版を `--with-jev` で入れたときに本人が自分で打つ）。監視opt-in・accept/rejectを代筆せず、未承認の継続監視を始めない。
 - 同じ会話の同じactive Goal（作成ツール不要、ランタイム/読取で対象と継続を確認）、同じsessionに束縛されたactive CC状態、または今回本人が明示した `codex-inline` の同一assistantターン内だけ有効。inlineの起動/状態/終了手順はplc-auto正本§2.2を読む。native作成機能が未公開という理由だけでinlineを止めないが、既知の拒否/エラー/paused/衝突をinlineで回避しない。native/CCの中断後はこれを確認してから再開する。inlineの中断/応答終了後は履歴だけで自動再開しない。現在の本人のforce再指定又は「同じ残作業を続けて」という指示を共通有効実行判定へ照合し、有効な同じ範囲だけ再開する。clear・停止・部分終了・完了・対象変更で自動選択を終了する。別セッション/親/子/兄弟Layerへ伝播しない。取消/打切りや実期限到達を単なる継続指示で解除せず、本人の具体的な変更範囲を照合する。保存した契約は履歴であって承認証拠ではない。
 - native Goalの状態はツール規約を優先する。終端操作は公開schemaのcomplete/block能力へ合わせ、古いstop_goal名を必須にしない。Goal全体達成を確認せずcompleteにせず、終了toolがない/対象未確認なら未操作を一度記録し、同じ完了Layerの検算・最終報告を反復しない（正本§2.2）。停止印やpartialを complete にせず、blocked/pausedの条件も勝手に変更しない。別の未完了Goalやactive状態をforceで置き換えない。
 

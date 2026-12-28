@@ -167,6 +167,23 @@ class PpmStateTests(unittest.TestCase):
     def test_similar_id_or_mention_in_a_task_is_not_a_parent(self):
         self.assertEqual(self.family(kid="Flow/kid", plan="sublayers:\n- id: L-9011-SG1\n- id: L-90110\ntasks:\n- name: L-9011 を見る\n")[0], True)
 
+    def test_id_in_a_comment_line_is_not_a_child(self):
+        self.assertEqual(self.family(kid="Flow/kid", plan="sublayers: []\n# L-9011 で直した\ntasks: []\n",
+                                     parent_extra="sub_agent_scopes: []\n# L-9011 で直した\n")[0], True)
+
+    def test_unreadable_place_in_a_list_does_not_stop(self):
+        self.assertEqual(self.family(kid="Flow/kid", plan="sublayers:\n- path: a\0b\n- path: Flow/kid\n")[0], False)
+
+    def test_unreadable_place_elsewhere_does_not_stop(self):
+        b = self.root / "Flow/work/backlog.yaml"
+        b.write_text(b.read_text(encoding="utf-8") + 'sublayers:\n- {path: "a\\0b", status: active}\n- {path: ../../../x, status: active}\n', encoding="utf-8")
+        self.todo.write_text(TODO.replace("- [ ] 案件の無い仕事\n", "- [ ] 場所の壊れた仕事\n  <!-- layer: Flow/a\0b -->\n"), encoding="utf-8")
+        for args in ((), ("--full",)):
+            with self.subTest(args=args):
+                code, out, _ = self.run_cli(*args)
+                self.assertEqual(code, 0)
+                self.assertEqual(json.loads(out)["in_progress"][0]["ready_tasks"], 1)
+
     def test_sublayer_without_a_readable_parent_is_hidden(self):
         self.assertEqual(self.family(kid="Flow/gone/sublayers/kid")[0], False)
 
@@ -216,6 +233,21 @@ class PpmStateTests(unittest.TestCase):
                 rows, waits, _ = self.shown()
                 self.assertNotIn("L-9001", rows + waits)
 
+    def test_local_only_cases_are_hidden(self):
+        """中身を手元の LLM に限った案件は、所属が許されていても、題名も質問も出さない（子の案件も）"""
+        base = "scope_id: L-9001\nstatus: active\nclassification:\n  affiliation: company\n"
+        self.assertIn("L-9001", self.shown()[0])
+        for text in (base + "  content_handling: local-only\n", base + "  content_handling: 別の値\n", base + "content_handling: local-only\n"):
+            with self.subTest(text=text):
+                self.intent("work", text)
+                rows, waits, d = self.shown()
+                self.assertNotIn("L-9001", rows + waits)
+                self.assertNotIn("受付の手順書", json.dumps(d, ensure_ascii=False))
+        self.intent("other", "scope_id: L-9007\nstatus: active\nclassification: {affiliation: company}\nparent_scope: L-9001\n")
+        self.assertNotIn("L-9007", self.shown()[1])
+        self.intent("work", base + "  content_handling:\n")
+        self.assertIn("L-9001", self.shown()[0])
+
     def test_no_config_shows_nothing(self):
         self.config.unlink()
         rows, waits, d = self.shown()
@@ -260,7 +292,7 @@ class PpmStateTests(unittest.TestCase):
         for text, want in (
                 (f"鍵 {SECRET} を替える", f"鍵 {h} を替える"), ("AKIA" + "IOSFODNN7EXAMPLE を消す", f"{h} を消す"),
                 ("パスワード: hunter2 を替える", f"パスワード{h} を替える"), ("口座 1234567 へ", f"口座{h} へ"),
-                ("a.b+c@example.com に送る", f"{h} に送る"), ("案（https://example.com/x）を見てよいか", f"案（{h}）を見てよいか"),
+                ("a.b+c" + "@" + "mail.example.com に送る", f"{h} に送る"), ("案（https://example.com/x）を見てよいか", f"案（{h}）を見てよいか"),
                 ("Flow/202601/x/T005.md を見てよいか", f"{h} を見てよいか"), ("/Users/name/b の件", f"{h} の件"),
                 (f"電話 {tel('0N-NNNN-NNNN')} へ", f"電話 {h} へ"), (f"{tel('090NNNNNNNN')} へ", f"{h} へ"), (f"{tel('+81-90-NNNN-NNNN')} へ", f"{h} へ"),
                 ("¥1,200,000 と 3.5万円", f"{m} と {m}"), ("１２，０００円の件", f"{m}の件"), ("JPY 12000 と 100 USD", f"{m} と {m}"),

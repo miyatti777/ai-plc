@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import close_candidates as cc  # noqa: E402
 
 TODAY = date(2026, 12, 21)
-REPO = cc.HERE.parents[2]  # 公開リポでは <repo>/core/skills/ppm-audit、導入先では <project>/.claude/skills/ppm-audit
+REPO = cc.HERE.parents[2]  # AI-PLC のリポジトリでは <repo>/core/skills/ppm-audit、導入先では <project>/.claude/skills/ppm-audit
 AUDIT_DIR = next((d for d in (REPO / "experimental/jev/scripts", REPO / ".claude/ai-plc-jev/scripts")
                   if (d / "aiplc_status_audit.py").is_file()), None)
 MODULES = ("aiplc_status_audit", "jev_client", "project_lifecycle", "aiplc_paths", "init_db", "tidy_candidates", "ppm_files")
@@ -102,6 +102,14 @@ class CloseCandidatesTests(unittest.TestCase):
         con.close()
         return d
 
+    def test_quote_from_stdin_is_kept_as_written(self):
+        words = "`echo X` と $(echo Y) は\nまだ要る"
+        with mock.patch("sys.stdin", io.StringIO(words + "\n")):
+            self.assertEqual(self.run_cli("keep", "--layer", F + "stale", "--quote", "-", "--yes")[0], 0)
+        self.assertIn("「`echo X` と $(echo Y) は まだ要る」", (self.root / F / "stale/backlog.yaml").read_text(encoding="utf-8"))
+        with mock.patch("sys.stdin", io.StringIO(" \n")):
+            self.assertEqual(self.run_cli("keep", "--layer", F + "stale", "--quote", "-", "--yes")[0], 2)
+
     def run_cli(self, *args, today=TODAY):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -148,7 +156,8 @@ class CloseCandidatesTests(unittest.TestCase):
     def test_append_log_keeps_line_ends_and_comments(self):
         entry = {"date": "2026-12-21", "entry": "続ける"}
         for text in ("a: 1\r\nrefactoring_log:\r\n- entry: x\r\nb: 2\r\n", "refactoring_log: []  # メモ\nb: 2\n", "a: 1\r\n",
-                     "refactoring_log:  # メモ\nb: 2\n", "refactoring_log: null\n"):
+                     "refactoring_log:  # メモ\nb: 2\n", "refactoring_log: null\n", "refactoring_log: NULL\n",
+                     "refactoring_log: Null\n", "refactoring_log: {}\n"):
             new = cc.append_log(text, "refactoring_log", entry)
             self.assertEqual("\r\n" in text, "\n" not in new.replace("\r\n", ""), text)
             self.assertEqual("# メモ" in text, "# メモ" in new, text)

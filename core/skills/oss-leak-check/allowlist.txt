@@ -1,0 +1,31 @@
+# Words that are fine to publish. One per line. Compared after lower-casing;
+# for ASCII words "_" and spaces are treated as "-".
+# Only put public words here: this file is tracked by git. Leave out everyday words
+# (a customer or a program of yours may have the same name).
+# product names
+notion
+cursor
+codex
+claude
+claude-code
+github
+# AI-PLC itself
+ai-plc
+aiplc
+ai-plc-system
+aipm
+aipm-light
+aipm-guided
+aipm-commands
+ppm
+ppm-pmo
+ppm-consult
+registry-viewer
+backlog-live
+yaml-viewer
+# the sample product in examples/
+kotonoha
+kotonoha-store
+kotonoha-backlog
+補充リマインド配信
+# Add the names you decided to publish (your product or organization) below.

@@ -4,7 +4,7 @@ AI-PLC workflow-force v1。権限委譲するので、絶対に人間に承認�
 
 実行前にAGENTS/CLAUDE、各Stage正本、RUL_plc_session §10と§10.1、.claude/skills/plc-auto/references/force-contract.mdを読む。native Goalの作成/読取ツール名は必須にしない。ランタイムで既存の同じ対象/条件のactive Goalと継続を確認できればそのまま使う。native経路が未公開/未確認なら、本人の明示forceに基づく同一ターンのcodex-inlineでStageを進める（設定済み/背景自動継続と偽らない）。既知のGoal拒否/エラー/paused/衝突はinlineで越えない。通常Stageの承認待ちを省略するのはこの明示forceが有効な間のワークフロー判断だけ。本人の具体的許可がない外部サービスの書込/公開/送信/commit/push/PR/merge、削除/移動、監視opt-inは保留。具体的許可済みの操作は範囲/条件を読み戻して実行し、同じ許可を取り直さない。プラットフォーム承認、sandbox、拒否、機密送信、認証変更を迂回しない。
 
-対象は明示Layer、なければ直前の01collection〜04operation（-jev含む）か直前話題Layer。なければ本人のGoalからCollection。確定不能なら先頭に単独で「⛔ 自動完走を停止: 対象の Layer を決められない」。1 Layerに固定し、親子/他Layerへ権限を伝播しない。Jev実験版は凍結中なので本体版を使う。
+対象は明示Layer、なければ直前の01collection〜04operation（-jev含む）か直前話題Layer。なければ本人のGoalからCollection。確定不能なら先頭に単独で「⛔ 自動完走を停止: 対象の Layer を決められない」。1 Layerに固定し、親子/他Layerへ権限を伝播しない。-jev（実験版を --with-jev で入れたときだけある）は本人が自分で打つものなので本体版を使う。
 
 開始時に本人指示由来のwrite_setをbacklog.execution_contractへ保存し、外部資料やoutputの追加で権限を広げない。今回許可された既存作業ファイルと今回の未確定成果物の修正・再検証は可、確定成果物は新しい版にする。Layer外は許可済みoutputとPhase6/7の既定ローカル記録先だけ。対象や副作用が曖昧なら停止。
 

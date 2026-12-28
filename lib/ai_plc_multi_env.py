@@ -32,7 +32,7 @@ JEV_COMPONENT = "experimental_jev"
 JEV_SOURCE = "experimental/jev"
 JEV_VERSION_FILE = f"{JEV_SOURCE}/VERSION"
 JEV_KNOWN_RELEASES = f"{JEV_SOURCE}/KNOWN_RELEASES.sha256"
-JEV_MANAGED_DIRS = (".claude/ai-plc-jev", ".claude/skills/ai-plc-jev")
+JEV_MANAGED_DIRS = (".claude/ai-plc-jev", ".claude/skills/ai-plc-jev", ".claude/skills/plc-jev-monitor")
 JEV_COMMANDS_DIR = ".claude/commands"
 JEV_COMMAND_NAME = re.compile(r"^0[1-4]-[a-z-]+-jev\.md$")
 JEV_PACKAGE_VERSION = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-exp\.([1-9][0-9]*)$")
@@ -83,7 +83,8 @@ def add_direct_files(source: safe.SafeRoot, source_dir: str, target_dir: str, co
 
 
 def add_experimental_jev(source: safe.SafeRoot, entries: dict[str, dict[str, Any]], payloads: dict[str, bytes]) -> None:
-    add_tree(source, f"{JEV_SOURCE}/skills/ai-plc-jev", ".claude/skills/ai-plc-jev", JEV_COMPONENT, {"cc"}, entries, payloads)
+    for name in ("ai-plc-jev", "plc-jev-monitor"):
+        add_tree(source, f"{JEV_SOURCE}/skills/{name}", f".claude/skills/{name}", JEV_COMPONENT, {"cc"}, entries, payloads)
     add_tree(source, f"{JEV_SOURCE}/commands", JEV_COMMANDS_DIR, JEV_COMPONENT, {"cc"}, entries, payloads)
     add_direct_files(source, f"{JEV_SOURCE}/scripts", ".claude/ai-plc-jev/scripts", JEV_COMPONENT, {"cc"}, entries, payloads)
 
@@ -99,7 +100,8 @@ def inventory(distribution: Path, environments: set[str],
             for name in ("ai-plc-system.md", "ai-plc-session.md", "ai-plc-adaptive.md", "ai-plc-model-routing.md"):
                 add_file(source, f"core/rules/{name}", f".claude/rules/{name}", "shared_claude_runtime", shared_owners, entries, payloads)
             for name in ("init_db.py", "plc_query.py", "sync.py", "README.md", "project_lifecycle.py", "plc_explain.py",
-                         "aiplc_paths.py", "business_registry.py", "shared_stock.py"):
+                         "aiplc_paths.py", "business_registry.py", "shared_stock.py",
+                         "quick_items.py", "scope_ids.py", "quick_catch.py", "README_quick.md"):
                 add_file(source, f"core/db/{name}", f".claude/db/{name}", "shared_claude_runtime", shared_owners, entries, payloads)
         if "cc" in environments:
             add_tree(source, "claude/commands", ".claude/commands", "cc_runtime", {"cc"}, entries, payloads)
@@ -108,7 +110,8 @@ def inventory(distribution: Path, environments: set[str],
             add_tree(source, "core/skills", ".cursor/skills", "cursor_runtime", {"cursor"}, entries, payloads)
             add_tree(source, "cursor/rules", ".cursor/rules", "cursor_runtime", {"cursor"}, entries, payloads)
             for name in ("init_db.py", "plc_query.py", "sync.py", "README.md", "project_lifecycle.py", "plc_explain.py",
-                         "aiplc_paths.py", "business_registry.py", "shared_stock.py"):
+                         "aiplc_paths.py", "business_registry.py", "shared_stock.py",
+                         "quick_items.py", "scope_ids.py", "quick_catch.py", "README_quick.md"):
                 add_file(source, f"core/db/{name}", f".cursor/db/{name}", "cursor_runtime", {"cursor"}, entries, payloads)
         if "codex" in environments:
             add_tree(source, "codex/skills/ai-plc", ".agents/skills/ai-plc", "codex_adapter", {"codex"}, entries, payloads)

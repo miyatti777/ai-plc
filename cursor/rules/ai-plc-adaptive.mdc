@@ -9,6 +9,8 @@ alwaysApply: true
 
 "Record broadly, keep procedures lean": decide separately whether a Layer (record) is needed and which safeguards apply. One-off / generic / personal work gets no Layer; work you will revisit or that spans sessions gets a Layer with ○/× done criteria; work needing repository- or org-specific context gets Context collection; decision material for others gets an independent review per task; irreversible actions by the AI (publish, send, core rules/skills, external DB, delete, money) need human approval first. If the depth suggested here differs from the criteria below, the criteria win and the reason goes in `workflow_depth_reason`.
 
+Optional: for a one-off request that needs no Layer, `python3 .cursor/db/plc_query.py quick add` / `quick done` keeps a one-file note of the request and its result, only when `quick.enabled` is true in `.ai-plc/config.yaml` (off by default; see `.cursor/db/README_quick.md`). Pass the request's own words on standard input (--words-stdin with <<'QUICK_END'), not as an argument.
+
 ## Workflow Depth Detection
 
 | Depth | Criteria | Pipeline Behavior | Verification |

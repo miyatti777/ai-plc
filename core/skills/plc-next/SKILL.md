@@ -18,7 +18,7 @@ description: AI-PLCの直前の結果と案件の正本から、欠けたNext Ac
 ## 読んで照合する
 
 1. RUL_plc_session（.claude/rules/ai-plc-session.md）§7.0・7.4〜7.6・9.1と、RUL_plc_adaptive（.claude/rules/ai-plc-adaptive.md）§5〜6を読む。有効なauto/forceがある場合だけsession §10・10.1とそこで参照する契約を読む。提示された/goal例や古いログだけで有効と推定しない。
-2. 直前の結果（Next Action、未回答の質問、実行・中断・検証の証拠）と対象の`intent.yaml`（Goal/AC、status、説明設定、制約）、`backlog.yaml`（Task状態・依存・AC・output・construction・guardrails・execution_budget）、`context.yaml`を必要な範囲で読む。開始先の判断に必要な成果・Agent定義・親Layerだけ追加で読む。
+2. 直前の結果（Next Action、未回答の質問、実行・中断・検証の証拠）と対象の`intent.yaml`（Goal/AC、status、説明設定、制約）、`backlog.yaml`（Task状態・依存・AC・output・construction・guardrails・execution_budget）、`context.yaml`を必要な範囲で読む。開始先の判断に必要な成果・Agent定義・親Layerだけ追加で読む。**LocalLLM限定の案件:** intent の `classification.content_handling` が `local-only`（親の案件も見る）なら、資料と成果物の中身を読まず、状態と記録だけで案を出す。
 3. 実行中／未着手／承認待ち／保留・停止／完了を区別する。承認は対象・版・操作範囲と本人の指示を照合し、通常工程への委譲と未委譲の別判断を分ける。期限・費用・消費量の不明は不明のまま。既存の停止条件、累積予算、取消・paused/cancelledを保つ。矛盾する状態や証拠不足は明示し、完了・実行可能と推定しない。
 4. [成果単位の分解・実行・再開](../ai-plc/references/outcome-delivery.md)を読み、現在Intentの原要求/明示変更と成果証拠、Goal/SC未達、再利用できる調査/途中成果と次操作を照合する。resume_context等は参照として使い現在正本で確かめる。Task全終端・一件成功だけでGoal完成にせず、単なるセッション変更を再調査/Re-Collectionの理由にしない。原要求の保存欄/実出典を引き継ぎ、Intentを再作成しない。
 

@@ -55,7 +55,7 @@ def find_root(start: Path = HERE):
 
 def _aiplc_paths():
     """DB の場所の共通関数 aiplc_paths.py。プロジェクトに置いたときは隣のフォルダ（.claude/db/）、
-    公開リポの checkout では core/db/ にある。見つからない・読み込めないときは None（隣の DB で動く）"""
+    AI-PLC のリポジトリの checkout では core/db/ にある。見つからない・読み込めないときは None（隣の DB で動く）"""
     for p in (HERE.parent / "aiplc_paths.py", HERE.parents[1] / "core" / "db" / "aiplc_paths.py"):
         if p.is_file():
             try:
@@ -301,7 +301,7 @@ class Registry:
 
     # -------- 日次の入口（core の ppm-*）の部品。どれも読むだけで、無い配置・古い版ではその表示だけを出さない
     def _skill_module(self, skill: str, filename: str, needs: tuple):
-        """導入先のスキルのフォルダ（.claude/skills・.cursor/skills）か、公開リポの checkout の core/skills にある部品"""
+        """導入先のスキルのフォルダ（.claude/skills・.cursor/skills）か、AI-PLC のリポジトリの checkout の core/skills にある部品"""
         dirs = [self.root / ".claude" / "skills", self.root / ".cursor" / "skills", HERE.parents[1] / "core" / "skills"]
         path = next((d / skill / filename for d in dirs if (d / skill / filename).is_file()), None)
         if path is None:
@@ -391,7 +391,7 @@ class Registry:
             vocab = {"affiliation": {}, "kind": {}}
         out["available"] = True
         out["vocab"] = {a: vocab.get(a, {}) for a in ("affiliation", "kind")}
-        for r in conn.execute("SELECT scope_id, affiliation, kind, executor FROM project_classification"):
+        for r in conn.execute("SELECT * FROM project_classification"):
             out["projects"][r["scope_id"]] = dict(r)
         for r in conn.execute("SELECT scope_id, task_id, executed_by FROM task_execution"):
             out["tasks"].setdefault(r["scope_id"], {})[r["task_id"]] = r["executed_by"]
@@ -500,7 +500,8 @@ class Registry:
             return {"key": k, "label": (e or {}).get("label") if k else None,
                     "confidential": bool((e or {}).get("confidential")), "known": e is not None}
         execs = sorted({v for v in [c.get("executor"), *cls["tasks"].get(sid, {}).values()] if v})
-        return {"affiliation": lab("affiliation"), "kind": lab("kind"), "executor": c.get("executor"), "executors": execs}
+        return {"affiliation": lab("affiliation"), "kind": lab("kind"), "executor": c.get("executor"), "executors": execs,
+                "content_handling": c.get("content_handling")}
 
     @staticmethod
     def vocab_options(cls):
@@ -536,7 +537,7 @@ class Registry:
             return None  # 中止した Project は Operation で黙って再開しない（再開は /plc-lifecycle）
         if layer is None:
             return None
-        # 実験版 ai-plc-jev は凍結中。pipeline_variant: jev の Layer も本体版のコマンドを出す
+        # pipeline_variant: jev の Layer も本体版のコマンドを出す（Jev 監視を使うなら /0N-*-jev を自分で打つ）
         status = str(layer.status or row["status"] or "").lower()
         if status in ("completed", "done"):
             return f"/01-collection を実行してください（Re-Collection）/ Layer: {layer.rel}"

@@ -16,6 +16,10 @@
 
 - 深度の判定（§1）は、この表の目安と食い違うときは §1 を正とし、食い違いを `workflow_depth_reason` に1行書く
 - 実運用で、表のとおりにして誤りやり直しが出たら見直す
+- **quick（任意。既定は切ってある）:** ①の仕事のうち、頼まれたことと結果だけを残しておきたいものは quick に置く（1件1ファイルの軽いメモで、Layer は作らない。`.ai-plc/config.yaml` の `quick.enabled` が true のときだけ。切ってあるときは①のとおり何も作らない）
+  - 置いてよいもの: 一覧で互いに見えるだけなら②の「またぐ」には当たらない。公開情報で答えられる単発の調べものは、読み返すかもしれないだけでは②に当たらない。②〜⑤のどれかに当たるもの（例: 送信・削除・承認の代行は⑤）と、①に見えても重めの仕事・複数工程の仕事は、quick にせず Layer を作る
+  - 受ける: `python3 .claude/db/plc_query.py quick add --agent <名> --words-stdin "<題名>"`（出力に番号 `Q-…` が出る。頼まれた言葉は、シェルに記号を動かされないよう引数に書かず、ヒアドキュメント `<<'QUICK_END'` で標準入力に渡す。形は README_quick.md の「使い方」。期限があるときは `--due YYYY-MM-DD` を足す）／終える: `python3 .claude/db/plc_query.py quick done <Q-ID> --as <add と同じ名前> --result "<1 行>"`／一覧: `python3 .claude/db/plc_query.py quick list`。終わった頼みごとを1回で残すときは `.claude/db/quick_catch.py log`（言葉は標準入力で渡す）
+  - 続けて追うことになったら `/01-collection` で Layer を作り、quick は `--result "<新しい案件の ID> で続ける"` で終える。使い方と、記録し忘れを防ぐ Stop hook を自分で足す手順は `.claude/db/README_quick.md`
 
 ## 1. Adaptive Workflow深度判定（全PJ共通）
 
@@ -88,7 +92,7 @@ Stage 1でGoalの性質から自動判定し、templates/roles/ から読み込�
 3. 戻り先Stageは scope_reinit モードで実行（既存成果物を保持）
 4. 理由をbacklog.yamlのrefactoring_logに記録する
 5. **独立checkerによる判定（maker≠checker — BT-B/BT-C既定 / BT-A任意）:** ドリフト検知と GAP 分析は maker 自身が最も盲目な判断のため、作成文脈から独立した checker（04-operation Phase 5.5 と同じ手段）に通す。checker には**元intent.yamlのgoal+success_criteria+実際の成果物リスト**を渡し、出力は P0-P3 or「No findings」。得られなければ maker 自己判定にフォールバックし1行記録する
-6. **Jev監視（補助・opt-in）:** intent.yamlで `jev_monitor: true` のLayerだけ、04-operation Phase 5.5b / 6b で `scripts/jev_bt_monitor.py` を呼び、判断専用モデルJevに「異常ありか」の1問を聞く。出力は**1行ヒントのみ**で止める権限を持たず、Backtrackの判断と提案はメインモデルが行う。Jevが使えない・送信禁止に当たる場合はスキップ。判定ごとにユーザーの確認を `--override <decision_id> accept|reject` で記録する（回収は `/plc-jev-monitor`）。スクリプトと `/plc-jev-monitor` は Jev 実験版パッケージ（`--with-jev`）に入っている。無ければスキップ。**実験版 ai-plc-jev は凍結中:** `/0N-*-jev` と会話監視 hook は新しく使わず、ファイルは消さない。新しい Layer に `pipeline_variant: jev` を書かず、既存 Layer の `pipeline_variant: jev` は書き換えずに本体版とみなして読む。Jev 監視をするかは `jev_monitor` だけで決まる。API キーの設定は `scripts/README_jev.md`
+6. **Jev監視（補助・opt-in・実験版だけ）:** 判断専用モデルJevに「異常ありか」の1問を聞く監視を呼ぶのは、Jev 実験版パッケージ（installer の `--with-jev`。Claude Code 専用）の `/04-operation-jev`（Phase 5.5b / 6b）だけ。core の `/04-operation` は、`jev_monitor: true` の Layer でも呼ばない。`/04-operation-jev` が呼ぶのは intent.yaml で `jev_monitor: true` の Layer だけで、出力は**1行ヒントのみ**で止める権限を持たず、Backtrackの判断と提案はメインモデルが行う。手順は `04-operation-jev` の SKILL、判定の回収は `/plc-jev-monitor`、API キーの設定は `.claude/ai-plc-jev/scripts/README_jev.md`（どれも実験版に入っている）。**凍結中なのは、実験版のうち会話監視 hook と成功条件カバー判定の2つ**（新しく有効にしない。ファイルは消さない）。`pipeline_variant: jev` は実験版の Stage で始めた Layer の印で、core の Stage は、これを書かず、書いてあっても書き換えずに本体版として読む
 
 ## 6. Stage 3 の要否（Construction を作る条件）
 
@@ -102,5 +106,5 @@ Stage 3（Agent 定義の生成）は既定では通さない。backlog を作�
 - 運用の実測から決めた（根拠: 5 Layer・Agent 定義30本が Operation 中にほぼ読まれていなかった）
 
 ---
-**作成日:** 2026-04-07 ｜ **更新日:** 2026-10-14 ｜ **ステータス:** Active
-**バージョン:** 3.0（軽量化: 10/1 版（v2.9）を土台に、§5 ルール6 の Jev 凍結を事実だけに、AIPM＋DevStyle の限定条件を §1 の1行と extensions/contract.yaml・references/addon-seam.md へ。以前の版履歴は git）
+**作成日:** 2026-04-07 ｜ **更新日:** 2026-12-28 ｜ **ステータス:** Active
+**バージョン:** 3.1（§0 に、Layer を作らない軽い頼みごとの記録 quick〔任意〕を足した。§5 ルール6 を、Jev 監視を呼ぶのは実験版だけに直した）／3.0（軽量化: 10/1 版（v2.9）を土台に、§5 ルール6 の Jev 凍結を事実だけに、AIPM＋DevStyle の限定条件を §1 の1行と extensions/contract.yaml・references/addon-seam.md へ。以前の版履歴は git）

@@ -23,7 +23,7 @@ Notion版AI-PLCパイプラインをClaude Code / Cursor環境に移植したス
 - CC native memory（`~/.claude/projects/<repo>/memory/`）— ユーザーモデル・好み・参照（PJ の状態は書かない。system §7 参照）
 
 ### Rules（`.claude/rules/`）
-- `ai-plc-system.md` — ルートシステムルール（§1〜§20）
+- `ai-plc-system.md` — ルートシステムルール（§1〜§22）
 - `ai-plc-session.md` — セッション管理ルール
 - `ai-plc-adaptive.md` — Adaptive Workflow + 深度判定
 
@@ -58,7 +58,7 @@ LLM Wiki方式（Karpathy Second Brain系）の構造化知識ベース。規約
 | TPL_* | Templates | TPL_role_developer |
 | AGT_plc_* | Agents | AGT_plc_linter |
 
-上は論理名。Claude Code で打つ名前は、パイプライン Stage が `/01-collection`〜`/04-operation`（Jev 実験版の `-jev` は凍結中 — RUL_plc_adaptive §5 ルール6）、ユーティリティが `/plc-<機能>`（`.claude/skills/plc-<機能>/SKILL.md`。この `ai-plc/` の下ではなく `.claude/skills/` 直下に置く）、案件をまたいで見る・振るもの（AI-PLC の PPM スキル）と任意で使える日次の入口が `/ppm`・`/ppm-<機能>`（同じく直下。日次の入口は使わなくても Stage の動きは変わらない。設定と書式は `.claude/skills/ppm/README.md`）。定義は RUL_plc_system §6、3層の区別は references/three-tiers.md。
+上は論理名。Claude Code で打つ名前は、パイプライン Stage が `/01-collection`〜`/04-operation`（Jev 実験版 `--with-jev` を入れると、Jev 監視つきの `/01-collection-jev`〜`/04-operation-jev` も使える — RUL_plc_adaptive §5 ルール6）、ユーティリティが `/plc-<機能>`（`.claude/skills/plc-<機能>/SKILL.md`。この `ai-plc/` の下ではなく `.claude/skills/` 直下に置く）、案件をまたいで見る・振るもの（AI-PLC の PPM スキル）と、任意で使える日次の入口が `/ppm`・`/ppm-<機能>`（同じく直下。日次の入口は使わなくても Stage の動きは変わらない。設定と書式は `.claude/skills/ppm/README.md`）。定義は RUL_plc_system §6、3層の区別は references/three-tiers.md。
 
 | ユーティリティ | 用途 |
 |---|---|
@@ -69,6 +69,10 @@ LLM Wiki方式（Karpathy Second Brain系）の構造化知識ベース。規約
 | `/ppm-pmo` | 複数案件の PMO（週次の整理・案件間の依存・共有資源の競合・判断メモ・決定の案件別の要求と反映の照合） |
 | `/ppm-scan` | 指定した範囲の Notion・本人の公開 Slack 発言から案件の候補を1回だけ集め、収集メモにする |
 | `/ppm-collection` | 依頼に似た既存の案件を最大3件出し、行き先を勧める（読み取り専用。`/01-collection` の前に呼べる） |
+| `/ppm-consult` | 「今どれをやるべきか」の相談。TODO の一覧・WillDo・期限・空き時間から1〜3件と開始文を返す（読み取り専用） |
+| `/ppm-business` | 業務プロジェクトごとに、下の案件の表と短い要約を `business_status.md` に書く（Registry の業務プロジェクトの表が要る。表と置き場があれば `/ppm-close` の最後にも動く） |
+| `/ppm-portfolio` | 仕事の全体像の新しい版を下書きに作る（`.ai-plc/config.yaml` の `portfolio.dir` を書いたときだけ） |
+| `/ppm-apply` | 採用した下書きと決めごとだけを `portfolio.dir` の正本に入れる |
 | `/ppm` | 日次の入口（任意）。依頼の目的から日次の入口・他の PPM スキル・Stage のどれを使うかを1つ選び、既存の案件の再開も判定する |
 | `/ppm-plan` | 日次（任意）。翌日の WillDo を First Task → 差し込み → 繰り越し → TODO から → Daily Task の順で組み、空き時間と件数の上限に収めて案を見せ、OK の後に保存（溢れた分は翌日の日記へ） |
 | `/ppm-status` | 日次（任意）。進行中の案件を TODO の一覧から、今日やることをその日の WillDo から読み、短く見せる（読み取り専用） |
@@ -87,7 +91,14 @@ LLM Wiki方式（Karpathy Second Brain系）の構造化知識ベース。規約
 | `/plc-lifecycle` | Project の中止（cancelled）と再計画後の再開（RUL_plc_system §21） |
 | `/plc-auto` | 対象 Layer の自動完走の開始・状態確認・停止（RUL_plc_session §10） |
 | `/plc-model-routing` | タスクに合う担当モデルと Advisor 相談の選択（明示依頼か `model_routing` 指定時） |
-| `/plc-addon-op` | 持ち込みのアドオンが宣言した操作を呼ぶ入口（操作の一覧・1つの操作の実行・操作ごとのコマンドの作成。持ち込みのアドオンのある Layer だけ） |
+| `/plc-addon-op` | 持ち込みのアドオンが宣言した操作を呼ぶ入口（操作の一覧・1つの操作の実行・操作ごとのコマンドの作成・相談の例文からの呼び出し。持ち込みのアドオンのある Layer だけ） |
+| `/plc-arena-idea` | 案を評価なしで8〜10個並べ、直感で選ぶ（企画・提案・名前など、案の選択で成果が変わる仕事で、頼まれたときだけ） |
+| `/plc-reflect` | 会話を振り返り、使ったスキル・ルールの修正案を出して、選んだものだけを直す（頼まれたときだけ） |
+| `/plc-meeting` | 設定した手元のフォルダ（議事録・文字起こし）から、案件に関連する会議を `Documents/meetings` に取り込む（既定は一覧だけ） |
+| `/plc-local` | タスクを手元の LLM に渡して進めさせ、結果を戻す（LocalLLM 限定の案件は進捗だけを受け取る。任意） |
+| `/plc-flow` | 決まった手順を YAML のフローに書き、名前で呼んで順番どおりに実行・再開する（`experimental/plc-flow` を手でコピーしたときだけ） |
+| `/codex-troubleshoot` | Codex の作業スレッドの不調（ブラウザやツールが使えない・エラーで続けられない）の切り分けと引継ぎ |
+| `/oss-leak-check` | 公開リポジトリに鍵・個人情報・固有名が残っていないかの点検 |
 
 ## 正本
 

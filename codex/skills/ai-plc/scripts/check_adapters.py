@@ -25,6 +25,9 @@ PM_OPS = {
     "pm-hypothesis": "hypothesis", "pm-todo": "todo", "pm-today": "today", "pm-suggest": "capture",
 }
 
+# Skills of the experimental package (`--with-jev`) are Claude Code only, so they have no Codex entrypoint.
+CLAUDE_CODE_ONLY = {"plc-jev-monitor"}
+
 
 def metadata(path):
     text = path.read_text(encoding="utf-8")
@@ -48,11 +51,15 @@ def audit(root):
     root = Path(root).resolve()
     adapter_root, skills_root, rules_root = layout(root)
     sources = sorted((skills_root / "ai-plc").glob("*/SKILL.md"))
-    sources += sorted(skills_root.glob("plc-*/SKILL.md"))
+    sources += [p for p in sorted(skills_root.glob("plc-*/SKILL.md")) if p.parent.name not in CLAUDE_CODE_ONLY]
     sources += sorted(skills_root.glob("ppm-*/SKILL.md"))
     # The portfolio-tier entry point is named plain `ppm` (no `ppm-` prefix).
     if (skills_root / "ppm/SKILL.md").is_file():
         sources.append(skills_root / "ppm/SKILL.md")
+    # Tools that belong to no tier keep their plain names.
+    for plain in ("codex-troubleshoot", "oss-leak-check"):
+        if (skills_root / plain / "SKILL.md").is_file():
+            sources.append(skills_root / plain / "SKILL.md")
     errors, rows = [], []
     if not sources:
         errors.append("No canonical AI-PLC skills found")

@@ -121,6 +121,24 @@ class BriefTest(unittest.TestCase):
         self.assertIn("L-B:stale: N日以上更新なし（停滞） — 停滞の中身を確認 — --apply の対象外（人が判断）", out)
         self.assertNotIn("L-A", out)
 
+    def test_unreadable_backlog_is_not_reported_as_clean(self):
+        ok = self.f.root / F / "ok" / "backlog.yaml"
+        ok.write_text("refactoring_log:\n- entry: [memo] T001: a: b\n", encoding="utf-8")
+        rc, out, _ = self.run_main("--brief", "--layer", f"{F}/ok")
+        self.assertEqual(rc, 0)
+        self.assertIn("読めた範囲では食い違いなし", out)
+        self.assertIn("YAML として読めない計画ファイルが 1 件", out)
+        _, other, _ = self.run_main("--brief", "--scope", "L-A")
+        self.assertNotIn("YAML として読めない", other)
+        _, whole, _ = self.run_main("--brief")
+        self.assertIn("YAML として読めない計画ファイルが 1 件", whole)
+        self.assertNotIn(f"{F}/ok", whole)  # only the count, never the place
+
+    def test_apply_with_layer_says_how_to_fix(self):
+        rc, _, err = self.run_main("--apply", "x.md", "--layer", f"{F}/ok")
+        self.assertEqual(rc, 2)
+        self.assertIn("--layer などを外して実行する", err)
+
     def test_layer_without_intent_is_error(self):
         rc, _, err = self.run_main("--brief", "--layer", f"{F}/nowhere")
         self.assertEqual(rc, 2)

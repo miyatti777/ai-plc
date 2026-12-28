@@ -174,7 +174,7 @@ const el = () => new Proxy({ style: {}, dataset: {}, hidden: false, value: "", i
 const ctx = { console, JSON, Map, Set, Number, String, Array, Object, Math, Promise, Error, setTimeout, clearTimeout,
   localStorage: { getItem: () => null, setItem() {} }, location: { hash: "" },
   window: { addEventListener() {} }, navigator: {},
-  document: { getElementById: (id) => (els[id] = els[id] || el()) },
+  document: { getElementById: (id) => (els[id] = els[id] || el()), addEventListener() {} },
   fetch: () => new Promise(() => {}) };
 vm.createContext(ctx);
 vm.runInContext(script + "\n;this.__t = { st, tree, matches, renderList, label, pname, progName, bizName, activityText };", ctx);

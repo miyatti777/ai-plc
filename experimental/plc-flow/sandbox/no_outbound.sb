@@ -1,0 +1,11 @@
+(version 1)
+; plc-flow: profile for `ollama serve` (and its runner llama-server, which inherits it).
+; Network only to localhost (Ollama talks to its runner on a port that changes every start).
+; Name lookups through mDNSResponder are refused, so host names cannot carry data out.
+; Limits (not blocked by this profile): other local servers on localhost, and asking other
+; processes through mach/XPC.
+(allow default)
+(deny network-outbound)
+(allow network-outbound (remote ip "localhost:*"))
+(allow network-outbound (remote unix-socket))
+(deny network-outbound (remote unix-socket (path-literal "/private/var/run/mDNSResponder")))

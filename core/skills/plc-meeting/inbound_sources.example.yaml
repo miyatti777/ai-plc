@@ -1,0 +1,49 @@
+# plc-meeting の情報源の設定の見本
+# .ai-plc/inbound_sources.yaml に写して使う。手元のフォルダの場所が入るので、git で共有しないことを勧める。
+# アカウント名・鍵・トークンは書かない。<...> は自分の環境の値に置き換える。
+version: 1
+
+defaults:
+  target_subdir: Documents/meetings   # Layer の中の置き場
+  max_items_per_run: 10               # 1回に取り込む上限（新しい順）
+  lookback_days: 14                   # since が無いときに、さかのぼる日数
+  visibility: company                 # 情報源に visibility を書かないときの既定
+  private_body_allowed: false         # private の会議の本文を Layer に入れてよいか（false なら題名・日付などの見出しだけ）
+
+sources:
+  - id: meeting-notes                 # 一意の名前（英小文字・数字・ハイフン）。intent の inbound.sources に書く
+    kind: local_folder                # local_folder | tactiq_drive（この版で探すのはこの2つ）
+    enabled: true
+    visibility: company               # company（仕事） | private（私的）
+    account_binding: work             # どのアカウントの物かを区別するラベル（アカウント名そのものは書かない）
+    location:
+      path: meetings                  # リポジトリのルートからの相対パスか、絶対パス（~ も使える）
+      pattern: "**/*.md"              # path の下で探すファイルの形
+      date_from: path                 # 会議の日付の取り方:
+                                      #   path … フォルダ名かファイル名の YYYY-MM-DD
+                                      #   frontmatter … 見出しの date / meeting_date（無ければ path と同じ）
+                                      #   tactiq_header … 本文の「Date:」の行（無ければ path と同じ）
+                                      #   mtime … ファイルの更新日
+    exclude:
+      title_patterns: []              # 題名に含まれていたら取り込まない語
+      participant_patterns: []        # 話者の名前に含まれていたら取り込まない語
+
+  - id: tactiq-notes
+    kind: tactiq_drive                # Tactiq の文字起こしを Markdown で手元のフォルダに置いている場合（同期フォルダなど）
+    enabled: false                    # 場所を入れてから true にする
+    visibility: company
+    account_binding: work
+    location:
+      path: "<文字起こしを置いているフォルダ>"
+      pattern: "**/*.md"
+      date_from: tactiq_header
+
+  - id: personal-notes
+    kind: local_folder
+    enabled: false
+    visibility: private               # read_domain が private の Layer にだけ当てる
+    account_binding: personal
+    location:
+      path: "<個人のメモのフォルダ>"
+      pattern: "*.md"
+      date_from: path
