@@ -1,0 +1,10 @@
+tasks:
+  - id: T001
+    name: "メモの要約を作る"
+    description: "input/memo.md を読み、要約を箇条書きで書く"
+    status: in_progress
+    dependencies: []
+    output: LocalLLM限定の置き場（Layer には置かない）
+    acceptance_criteria:
+      - "メモにある担当の名前、合図の語、希望の仕上がり日、聞かれたことが2つとも書かれている"
+    local_llm: "2026-01-01 手元のLLMへ渡した（LocalLLM限定）"

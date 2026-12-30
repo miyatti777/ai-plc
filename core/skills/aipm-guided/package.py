@@ -2,7 +2,7 @@
 """Opt-in routing and bounded AIPM Project initialization. No external commands."""
 from pathlib import Path
 from datetime import date, datetime, timezone
-import argparse, contextlib, copy, hashlib, json, os, re, shutil, sqlite3, unicodedata, urllib.request
+import argparse, contextlib, copy, hashlib, json, os, re, shutil, sqlite3, unicodedata, urllib.request, sys
 import yaml
 
 METHOD=Path(__file__).resolve().parent
@@ -22,6 +22,17 @@ UniqueLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,uniq
 def load(path): return yaml.load(Path(path).read_text(),Loader=UniqueLoader)
 def sha(path): return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
+def has_comment(text):
+    """Whether YAML text holds a comment (a # inside a value does not count)."""
+    spans=[(t.start_mark.index,t.end_mark.index) for t in yaml.scan(text,Loader=yaml.SafeLoader) if isinstance(t,yaml.ScalarToken)]
+    return any(not any(a<=m.end()-1<b for a,b in spans) for m in re.finditer(r'(?:^|(?<=\s))#',text,re.M))
+
+def rewrite_loss(path):
+    """What writing this YAML file again (yaml.safe_dump) would lose: 'コメント', '書式' (hand formatting), or None."""
+    raw=Path(path).read_bytes()
+    if yaml.safe_dump(load(path),allow_unicode=True,sort_keys=False).encode('utf-8')==raw:return None
+    return 'コメント' if has_comment(raw.decode('utf-8')) else '書式'
+
 def safe_path(root,relative):
     root=Path(root).absolute()
     if not isinstance(relative,str) or not relative or Path(relative).is_absolute() or '..' in Path(relative).parts:
@@ -30,6 +41,12 @@ def safe_path(root,relative):
     if any(x.is_symlink() for x in [q,*q.parents] if x==root or root in x.parents): raise ValueError('symlink path refused')
     if not q.resolve().is_relative_to(root.resolve()): raise ValueError('path outside root')
     return q
+
+def input_in_layer(layer,given):
+    """--input is read from the Layer. A path written from the current folder that points inside the Layer is turned into that form (absolute paths stay refused by safe_path)."""
+    if not layer or not isinstance(given,str) or not given or os.path.isabs(given) or (Path(layer)/given).exists():return given
+    root=Path(os.path.abspath(layer));q=Path(os.path.abspath(given))
+    return q.relative_to(root).as_posix() if q.is_relative_to(root) and q.exists() else given
 
 def intent(layer):
     d=load(safe_path(layer,'intent.yaml'))
@@ -1001,12 +1018,12 @@ def _adopt_light_sheets(layer,c,root,check_only=False):
     other=[x.name for x in root.iterdir() if x.name not in keep and x.name not in light.OS_METAFILES]
     if other:raise ValueError('Sheets/ has more than the AIPM ライトモード box: '+', '.join(sorted(other))+' (nothing written)')
     rc=registers_contract(c)
-    for n in light.SHEETS:
-        if rc['files'][n]['path']!=saved['files'][n]:raise ValueError('the light sheet '+saved['files'][n]+' is not where the registers keep '+n+' (nothing written)')
+    for n in saved['files']:   # todo, wbs and (contract v5) stakeholders
+        if n not in rc['files'] or rc['files'][n]['path']!=saved['files'][n]:raise ValueError('the light sheet '+saved['files'][n]+' is not where the registers keep '+n+' (nothing written)')
     retired=safe_path(layer,'Context/aipm_light_retired/'+q.name)
     if retired.exists():raise ValueError('Context/aipm_light_retired/'+q.name+' already exists; move it first (nothing written)')
     if not check_only:retired.parent.mkdir(parents=True,exist_ok=True);q.rename(retired)
-    return [SHEETS_ROOT+'/'+saved['files'][n] for n in light.SHEETS]
+    return [SHEETS_ROOT+'/'+p for p in saved['files'].values()]
 
 def brief_init(result):
     """The init result without the full contract, for the CLI --brief. The function result is unchanged."""
@@ -1038,6 +1055,9 @@ def registers_drafts(root,c,given=None):
             'hypotheses':{'hypotheses':hyps},
             'todo':{'todo':[]},'wbs':{'wbs':wbs},
             'roadmap':{'roadmap':[{'id':'MS1','milestone':unk+' 最初の関係者提示','period':'undecided','status':'draft'}]}}
+    if 'stakeholders' in rc['files']:drafts['stakeholders']={'stakeholders':[]}   # contract v5: an empty sheet; people are added as they appear
+    if 'questions' in rc['files']:drafts['questions']={'questions':[]}   # contract v7: an empty question sheet; rows come from pm-question
+    if 'mvps' in rc['files']:drafts['mvps']={'mvps':[]}   # contract v8: an empty MVP sheet; rows come from pm-mvp
     out=[]
     for name,data in drafts.items():
         q=safe_path(root,rc['files'][name]['path'])
@@ -1864,10 +1884,12 @@ def migrate_layout(layer,*,apply=False,retire=None,program=None):
     result.update(applied=True,validate_after=after,manifest_sha256=sha(root/'manifest.yaml'))
     return result
 
-def wbs_candidate(layer,task_id):
+def wbs_candidate(layer,task_id,*,keep_comments=False):
     """04-operation Phase 6: add a completed task's output to its WBS row as evidence. The row becomes
     pending_acceptance only when every task with the same wbs_id is completed (cancelled do not count).
-    Never sets accepted; leaves accepted/cancelled rows unchanged; keeps partially_accepted and an existing pending_acceptance."""
+    Never sets accepted; leaves accepted/cancelled rows unchanged; keeps partially_accepted and an existing pending_acceptance.
+    keep_comments (the CLI, called without a confirmation): a wbs.yaml with comments is not rewritten, as the rewrite drops them,
+    and a Sheets rule of the case (ops.sheets_rules) stops it, as it stops the state-only refresh."""
     layer=Path(layer).absolute()
     light=_light()   # AIPM ライトモード and the sheets added to an aipm Layer keep wbs.yaml in Sheets/
     kind=light.record(layer)[0]
@@ -1883,13 +1905,22 @@ def wbs_candidate(layer,task_id):
     outs=t.get('output');outs=outs if isinstance(outs,list) else ([outs] if outs else [])
     if not outs:raise ValueError('completed task has no output to use as evidence')
     for o in outs:
-        if not safe_path(layer,o).exists():raise ValueError('task output missing: '+o)
+        try:there=safe_path(layer,o).exists()
+        except ValueError as ex:raise ValueError('task output is not in the Layer: '+str(o)+' ('+str(ex)+')') from ex
+        if not there:raise ValueError('task output missing: '+o)
     if c is not None and 'registers_contract_version' in c:root=safe_path(layer,c['package_root']);q=safe_path(root,registers_contract(c)['files']['wbs']['path'])
     else:q=light.contract(layer)[2]['wbs']
     data=load(q);rows=[r for r in data.get('wbs') or [] if isinstance(r,dict) and r.get('id')==w]
     if len(rows)!=1:raise ValueError('WBS row not found: '+w)
     r=rows[0];before=r.get('status')
     if before in ('accepted','cancelled'):return {'route':route,'changed':False,'wbs_id':w,'status':before,'reason':'row is '+before+'; not changed'}
+    if keep_comments:
+        from ops import sheets_rules
+        held={'route':route,'changed':False,'wbs_id':w,'status':before}
+        try:rules=sheets_rules(layer)
+        except ValueError as ex:return {**held,'reason':str(ex)+'（読めないので、証拠を書いていない）'}
+        if rules:return {**held,'sheets_rules':rules,'reason':'この案件には Sheets の書き方の決まりがある（sheets_rules）ので、証拠も受け入れの候補の印も書いていない。その決まりの手順で書くか、/pm-sheets の refresh で確定を取って書く'}
+    if keep_comments and rewrite_loss(q)=='コメント':return {'route':route,'changed':False,'wbs_id':w,'status':before,'reason':q.name+' に手で書いたコメントがあり、書き直すと消えるので書いていない。コメントを移すか、/pm-sheets の refresh で確定を取って書く'}
     ev=r.get('evidence_refs');ev=ev if isinstance(ev,list) else ([ev] if ev else [])
     for o in outs:
         if o not in ev:ev.append(o)
@@ -2136,21 +2167,29 @@ def judge(layer,input_path):
     q.write_text(yaml.safe_dump(data,allow_unicode=True,sort_keys=False))
     return {'route':'aipm','changed':True,'evidence_ref':inp['evidence_ref'],'judged_by':inp['judged_by'],'changes':changes}
 
+SHOWS_CONTENT=('plan','draft','change','change-list','redit','redit-list','redit-extract')   # these read documents or sheets of the Layer and show or rework their text: held for a local-only Layer
+
 def main():
-    p=argparse.ArgumentParser();p.add_argument('action',choices=['route','init','contract','plan','draft','archive','move-archive','register','clone','snapshot-sources','change','change-list','judge-change','apply','redit','redit-list','redit-judge','redit-apply','redit-revert','redit-extract','migrate-sheets','wbs-candidate','receipt','judge','reset-to-init','migrate-layout','op','add-sheets']);p.add_argument('--layer',required=True);p.add_argument('--input');p.add_argument('--task')
+    p=argparse.ArgumentParser();p.add_argument('action',choices=['route','init','contract','plan','draft','archive','move-archive','register','clone','snapshot-sources','change','change-list','judge-change','apply','redit','redit-list','redit-judge','redit-apply','redit-revert','redit-extract','migrate-sheets','wbs-candidate','receipt','judge','reset-to-init','migrate-layout','op','add-sheets','add-stakeholders','add-questions','add-mvps']);p.add_argument('--layer',required=True);p.add_argument('--input');p.add_argument('--task')
     p.add_argument('--program',help='migrate-layout / migrate-sheets (a nested_v1 package): the existing Stock/programs/<program> chosen for this package (required with --apply)')
     p.add_argument('--stock-root',help='archive (box_root_v1): the repository root that holds Stock/programs (default: found from the Layer path)')
     p.add_argument('--approval-ref',help='move-archive / migrate-sheets / register / snapshot-sources / apply (also --push, --revert-unpushed) --apply: the person\'s approval of this write (recorded in the manifest)')
     p.add_argument('--registry-db',help='archive / move-archive (box_root_v1, sheets_v1) / migrate-sheets (an archived nested_v1 package): the Registry to read the primary business project from (default: <stock root>/.claude/db/ai_plc.db; opened read only)')
     p.add_argument('--push',action='store_true',help='apply: write the unpushed version into the Stock (stage 7)');p.add_argument('--revert-unpushed',action='store_true',help='apply: put the box back to the base from the backup of the unpushed version')
     p.add_argument('--list',help='judge-change: the digest of the saved list the person answered (at least its first 12 characters)')
-    p.add_argument('--quote',help='judge-change: the person\'s words as they were said (one of the five replies)');p.add_argument('--at',help='judge-change: when the person said them (ISO time with offset)')
+    p.add_argument('--quote',help='judge-change / redit-judge: the person\'s words as they were said (one of the five replies); - reads them from the standard input (<<\'QUOTE_END\'), so the shell never touches them');p.add_argument('--at',help='judge-change: when the person said them (ISO time with offset)')
     p.add_argument('--thread',help='judge-change: the id of the conversation the reply came in (optional)')
     p.add_argument('--name',help='op: <item>.<verb> of a pm- operation (issue.add, hypothesis.propose, todo.move, ...) or check')
     p.add_argument('--drafts',help='init: Layer-relative YAML of the WBS (and optional issues/hypotheses) drafts');p.add_argument('--brief',action='store_true',help='init: print without the full contract')
     p.add_argument('--light',action='store_true',help='init: the Layer must have AIPM ライトモード (aipm-light) as its method')
     p.add_argument('--apply',action='store_true',help='reset-to-init: move and restore / migrate-layout: move and rewrite / op: write after the trial / register / change / apply (also --push, --revert-unpushed): write (default is a dry-run for all; clone, change-list and judge-change write only the owner Layer Context and need no --apply)');p.add_argument('--retire',help='reset-to-init / migrate-layout / migrate-sheets (a nested_v1 package): new Layer-relative folder outside the package');a=p.parse_args()
     try:
+        a.input=input_in_layer(a.layer,a.input)
+        if a.quote=='-':a.quote=sys.stdin.read().rstrip('\r\n')   # only the line end the heredoc adds
+        if a.action in SHOWS_CONTENT:
+            import local_only
+            why=local_only.reason(a.layer)
+            if why:print(json.dumps({'route':'held','pass':False,'reason':why},ensure_ascii=False));return 1
         if a.action=='route': result={'route':'aipm' if select(a.layer) else 'legacy'}
         elif a.action=='init':
             if a.light:
@@ -2161,6 +2200,15 @@ def main():
         elif a.action=='add-sheets':
             light=_light()   # the two sheets for an aipm Layer without aipm.registers (dry run unless --apply)
             result=light.add_sheets(a.layer,apply=a.apply)
+        elif a.action=='add-stakeholders':   # an existing light box, or beside the registers of an AIPM box (dry run unless --apply)
+            import side_sheet
+            result=side_sheet.add(a.layer,apply=a.apply) if side_sheet.is_registers_box(a.layer) else _light().add_stakeholders(a.layer,apply=a.apply)
+        elif a.action=='add-questions':   # the question sheet for an existing AIPM box (beside the registers of a contract without it); --input takes a hand-made sheet in (dry run unless --apply)
+            import questions
+            result=questions.add(a.layer,input_rel=a.input,apply=a.apply)
+        elif a.action=='add-mvps':   # the MVP sheet for an existing AIPM box (beside the registers of a contract without it); --input takes a hand-made map in (dry run unless --apply)
+            import mvps
+            result=mvps.add(a.layer,input_rel=a.input,apply=a.apply)
         elif a.action=='reset-to-init':result=reset_to_init(a.layer,apply=a.apply,retire=a.retire)
         elif a.action=='migrate-layout':result=migrate_layout(a.layer,apply=a.apply,retire=a.retire,program=a.program)
         elif a.action=='migrate-sheets':result=migrate_sheets(a.layer,apply=a.apply,approval_ref=a.approval_ref,stock_root=a.stock_root,program=a.program,retire=a.retire,registry_db=a.registry_db)
@@ -2190,7 +2238,7 @@ def main():
             elif a.action=='change-list':result=changes.change_list(a.layer)
             else:result=changes.judge_change(a.layer,a.list,a.quote,a.at,a.thread)
         elif a.action=='move-archive':result=move_archive(a.layer,apply=a.apply,stock_root=a.stock_root,registry_db=a.registry_db,approval_ref=a.approval_ref)
-        elif a.action=='wbs-candidate':result=wbs_candidate(a.layer,a.task)
+        elif a.action=='wbs-candidate':result=wbs_candidate(a.layer,a.task,keep_comments=True)
         elif a.action=='receipt':result=receipt(a.layer,a.input)
         elif a.action=='judge':result=judge(a.layer,a.input)
         elif a.action=='op':

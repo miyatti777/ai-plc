@@ -227,7 +227,7 @@ git pull             # 最新の版を取ってくる（失敗したら git stat
 
 **ほかの環境:** 最後の `cc` を、1. で確かめた指定に置き換えます。`cursor`（Cursor）・`both`（Claude Code + Cursor）・`all`（3環境）・`codex`（Codex）。`./install-cc.sh --target …` のような環境別のスクリプトでも同じように更新できます。旧版（台帳なし）の Claude Code / Cursor 環境に Codex を足すときは、`codex` だけを指定すると旧版を判別できずに止まるので、先に `cc`（または `both`）で上げてから `codex` を実行してください（Claude Code・Cursor・Codex の3つを使うなら `all` でもかまいません）。
 
-**実験版（Jev 監視）を入れている人:** 実験版も一緒に上げるときは `--with-jev` を付けます（`./install.sh --target /path/to/your/project cc --with-jev`）。付けずに更新すると、実験版のファイルは今のまま残ります。前の実験版 1.8.0-exp.1 を入れた環境の `.ai-plc-version` は、その時点の core の版の `1.7.1` と出ます。前の実験版から今の実験版 1.12.0-exp.2 への上げ方は[実験版の節](#-実験版-jev-監視)にあります。
+**実験版（Jev 監視）を入れている人:** 実験版も一緒に上げるときは `--with-jev` を付けます（`./install.sh --target /path/to/your/project cc --with-jev`）。付けずに更新すると、実験版のファイルは今のまま残ります。前の実験版 1.8.0-exp.1 を入れた環境の `.ai-plc-version` は、その時点の core の版の `1.7.1` と出ます。前の実験版から今の実験版 1.12.0-exp.3 への上げ方は[実験版の節](#-実験版-jev-監視)にあります。
 
 ### v1.14.0 から v2.x（今の版）へ
 
@@ -238,9 +238,10 @@ git pull             # 最新の版を取ってくる（失敗したら git stat
 - **AIPM の箱:** 新しく作る箱は一覧を `Sheets/` の直下に置きます。v1.14.0 で作った箱（`Documents/aipm_project`）はそのまま読めます
 - **`init_db.py` を手で実行するとき**は `--allow-production` を付けます
 - **Notion と同期している人**は、同期の前に移行が要ります（[CHANGELOG.md](CHANGELOG.md) の「DB の道具」）
-- **Registry ビューアを手でコピーしている人**は、古い `<プロジェクト>/.claude/db/registry_viewer` を消してから `experimental/registry-viewer` をコピーし直します（0.3.0-alpha から閲覧専用。v2.2.0〜。答え待ちの質問と片づける候補の表示は 0.4.0-alpha、v2.8.0〜）
-- **増えるもの:** 日次の入口 `/ppm`・`/ppm-plan`・`/ppm-status`・`/ppm-capture`・`/ppm-update`・`/ppm-close`・`/ppm-todo` と `ppm-inflight`（v2.4.0〜。TODO の一覧を使う人だけが呼びます。呼ばなければ何も変わりません。例外として v2.8.0 から、TODO の一覧に待ちの節があると、AI が答えを待って止まるときに質問を1行入れ、答えが届くと消します。止め方は CHANGELOG の 2.8.0 の「上げ方」）、PPM スキル `ppm-collection`・`ppm-scan`・`ppm-pmo`（v2.3.0〜）、ビューア `experimental/backlog-live`・`experimental/yaml-viewer`（v2.1.0〜。手でコピーして使います）。`tools/BacklogLive/server.py` を置いたプロジェクトでは、Stage の実行中に対象 Layer の画面を開きます（置いていなければ何も起きません）。`tools/YamlViewer/server.py` を置いたプロジェクトでは、Collection で箱を作った後にその Layer の YamlViewer を開きます（v2.5.0〜。YamlViewer 0.2.0-alpha が要るので、前の版をコピーしている人はコピーし直します）
-- 実験版（Jev 監視）は 1.12.0-exp.2 のまま変わりません
+- **Registry ビューアを手でコピーしている人**は、古い `<プロジェクト>/.claude/db/registry_viewer` を消してから `experimental/registry-viewer` をコピーし直します（0.3.0-alpha から閲覧専用。v2.2.0〜。答え待ちの質問と片づける候補の表示は 0.4.0-alpha、v2.8.0〜。状態ごとの列は 0.5.0-alpha、v2.9.0〜）
+- **増えるもの:** 日次の入口 `/ppm`・`/ppm-plan`・`/ppm-status`・`/ppm-capture`・`/ppm-update`・`/ppm-close`・`/ppm-todo` と `ppm-inflight`（v2.4.0〜。TODO の一覧を使う人だけが呼びます。呼ばなければ何も変わりません。例外として v2.8.0 から、TODO の一覧に待ちの節があると、AI が答えを待って止まるときに質問を1行入れ、答えが届くと消します。止め方は CHANGELOG の 2.8.0 の「上げ方」）、PPM スキル `ppm-collection`・`ppm-scan`・`ppm-pmo`（v2.3.0〜）と `ppm-consult`・`ppm-business`・`ppm-portfolio`・`ppm-apply`（v2.9.0〜）、`plc-arena-idea`・`plc-reflect`・`plc-meeting`・`plc-local`・`plc-flow`・`codex-troubleshoot`・`oss-leak-check`（v2.9.0〜。どれも頼んだときか、設定したときだけ動きます。`ppm-business` は、業務プロジェクトの表と文書の置き場がある環境では `/ppm-close` の最後にも動きます）、AIPM の箱の操作 `/pm-question`・`/pm-mvp`・`/pm-sheets`・`/pm-stakeholder`（v2.9.0〜。既定の AIPM ライトモードの案件でも、Inception の終わりとタスクの完了のたびにシートの見回りが動き、ToDo の済みと WBS の証拠・受け入れの候補の印を確認なしで書きます。範囲と止め方は CHANGELOG の 2.9.0 の「シートの見回り」）、ビューア `experimental/backlog-live`・`experimental/yaml-viewer`（v2.1.0〜。手でコピーして使います）。`tools/BacklogLive/server.py` を置いたプロジェクトでは、Stage の実行中に対象 Layer の画面を開きます（置いていなければ何も起きません）。`tools/YamlViewer/server.py` を置いたプロジェクトでは、Collection で箱を作った後にその Layer の YamlViewer を開きます（v2.5.0〜。YamlViewer 0.2.0-alpha が要るので、前の版をコピーしている人はコピーし直します）
+- 実験版（Jev 監視）は 1.12.0-exp.3 になります（v2.9.0〜。`--with-jev` を付けて更新したときだけ。変わった所は[実験版の節](#-実験版-jev-監視)）
+- **分類（`classify.py`）を使っている人（v2.9.0〜）:** Registry ビューアをコピーし直した後、`classify.py sync`・`apply` の前に `python3 .claude/db/registry_viewer/classify.py migrate --yes` を1回実行します（控えを取り、行は残ります）
 - 変更の全体は [CHANGELOG.md](CHANGELOG.md) にあります
 
 ### v1.13.x から v1.14.0 へ
@@ -256,7 +257,7 @@ git pull             # 最新の版を取ってくる（失敗したら git stat
 - **既存の Layer はそのまま使えます。** `intent.yaml`・`backlog.yaml` の書き換えは要りません。`recurrence`・`scheduled_for` の無い Task は今までどおり扱われ、`work_style: aipm` と書いた Layer は同梱の AIPM を選んだものとして読まれます
 - **増えるもの:** rules `ai-plc-model-routing.md`、ユーティリティ `plc-next`・`plc-decision`・`plc-brief`・`plc-lifecycle`（v1.14.0 では `plc-project-status`）・`plc-model-routing`・`ppm-someday`（v1.14.0 では `plc-someday`）、同梱アドオン AIPM（`.claude/skills/aipm-guided/`）と `/pm-` コマンド8本、アドオンの判定スクリプト（`.claude/skills/ai-plc/scripts/`）、DB のスクリプト `project_lifecycle.py`・`plc_explain.py`、Codex の入口 14本
 - **消えるもの:** 配らなくなったファイルはありません（`--dry-run` に `DELETE:` は出ません）。Codex の入口の診断モード（`AI-PLC prerequisite diagnostics`）は無くなり、正本が欠けていれば欠けたパスを報告して止まります
-- **本文に名前が出るが、公開版に無いもの:** ステータス点検（実験版 `--with-jev` にだけ入る）、ライブの進捗表示（v2.0.0 まで。v2.1.0 からは `experimental/backlog-live` を手でコピーすると使えます）、`plc-brief` の HTML モード、Project の分類（`experimental/registry-viewer` にある）、社内向けの共有 Stock・業務 Project への割り当て、本人専用の情報の保存先。どれも「無ければスキップ」と書いてあり、無くても Stage は止まりません
+- **本文に名前が出るが、v1.14.0 には無いもの:** ステータス点検（実験版 `--with-jev` にだけ入る）、ライブの進捗表示（v2.1.0 からは `experimental/backlog-live` を手でコピーすると使えます）、`plc-brief` の HTML モード、Project の分類（`experimental/registry-viewer` にある）、業務プロジェクトへの割り当てと共有 Stock（v2.0.0 で任意の機能として入りました。`.claude/db/business_registry.py`・`shared_stock.py`）、本人専用の情報の保存先（v2.9.0 で任意の試験的な機能として入りました）。どれも「無ければスキップ」と書いてあり、無くても Stage は止まりません
 - **実験版（Jev 監視）を入れている人:** 実験版は 1.12.0-exp.2 のまま変わりません。`--with-jev` を付けても付けなくても、core だけが 1.14.0 に上がります
 - DB（`.claude/db/ai_plc.db`）は書き換えません。`plc_query.py someday` は既存の `projects` テーブルを使うので、DB の作り直しは要りません
 
@@ -729,6 +730,7 @@ wiki が育つと、矛盾・孤立ページ・出典なし・非ASCIIファイ�
 | **Project Registry**（`.claude/db`） | 関連PJ・親PJ・同ドメインの過去プロジェクト |
 | **wiki** | 過去の設計判断・学び・バグパターン |
 | **native memory** | あなたの好み・進行中PJの状態（Claude Code） |
+| **会議の情報源**（設定した案件だけ） | 手元のフォルダに置いた議事録・文字起こし（`plc-meeting`。v2.9.0〜） |
 | **接続済みMCP検索** | Notion / Google Drive / Gmail / serena 等を検出して検索。GitHubは `gh` CLI |
 | **Web検索** | 内部で足りないときだけ外部を補う |
 
@@ -759,11 +761,28 @@ python3 .claude/db/plc_query.py tasks           # タスク一覧（凍結中は
 python3 .claude/db/plc_query.py tasks L-1234    # 特定Scopeのタスク
 python3 .claude/db/plc_query.py active          # activeなPJだけ
 python3 .claude/db/plc_query.py dashboard       # ダッシュボード
+python3 .claude/db/plc_query.py classification  # 案件の分類の一覧（分類を付けたときだけ。読むだけ）
 python3 .claude/db/plc_query.py sql "SELECT ..."  # 任意SQL
 ```
 
 - **projects テーブル** = Project Registry。Collection で新PJを始めると自動登録され、横断で状況が見られます。
 - **tasks テーブル** = 使いません（v1.12.0〜凍結）。**タスクの正は各 Layer の `backlog.yaml`** です。新しく作った DB は最初から凍結され、`plc_query.py add-task` は書き込まずに `[SKIP]` を出し、`plc_query.py tasks` は backlog.yaml を表示します。External Sync の既定は projects テーブルです。v1.11.0 以前から使っている DB は、installer では書き換えないので、`python3 .claude/db/sync.py tasks-sync --freeze --approved-by <名前>` で凍結します（状態は `python3 .claude/db/sync.py tasks-sync --status`、戻すのは `--unfreeze --approved-by <名前>`）
+
+### 軽い頼みごとを残す（quick。任意・v2.9.0〜）
+
+Layer を作るほどではない頼みごとを、頼まれたことと結果だけの1件1ファイルのメモで残せます。**既定では切ってあります。** `.ai-plc/config.yaml` に `quick: {enabled: true}` を書き、一覧の表を1回作ると使えます（手順は `.claude/db/README_quick.md`）。
+
+```bash
+python3 .claude/db/plc_query.py quick add --agent claude-code --words-stdin "手順書の目次を直す" <<'QUICK_END'
+目次の番号をそろえて
+QUICK_END
+python3 .claude/db/plc_query.py quick done <Q-ID> --as claude-code --result "番号を1から振り直した"
+python3 .claude/db/plc_query.py quick list
+```
+
+頼まれた言葉は、上のように標準入力で渡します（引数に書くと、言葉の中の `` ` `` や `$` をシェルが動かすことがあります）。
+
+置いてよい仕事の線引きは `.claude/rules/ai-plc-adaptive.md` の §0 にあります。
 
 ### 作り直したいとき
 
@@ -791,7 +810,7 @@ python3 .claude/db/sync.py sync     # 双方向同期
 
 ### 画面で見る（アルファ版: `experimental/registry-viewer/`）
 
-Registry をブラウザで一覧（親子のツリー・status・進捗率）できる、ローカル専用・閲覧専用のビューアを、**アルファ版**として置いています（0.4.0-alpha。v2.2.0〜）。installer の対象外なので、プロジェクトに手でコピーして使います。
+Registry をブラウザで一覧（親子のツリー・status・進捗率）できる、ローカル専用・閲覧専用のビューアを、**アルファ版**として置いています（0.5.0-alpha。v2.2.0〜）。installer の対象外なので、プロジェクトに手でコピーして使います。
 
 ```bash
 cp -R experimental/registry-viewer <プロジェクト>/.claude/db/registry_viewer
@@ -800,11 +819,20 @@ cd <プロジェクト> && python3 .claude/db/registry_viewer/server.py   # http
 
 - **0.3.0-alpha から閲覧専用です。** 画面から Project や Task の status は変えられません。変えるときは `/plc-lifecycle`（中止・再開）や各 Stage の実行で行います。Jev 実験版（`--with-jev`）を入れた環境では、ステータス点検の指摘も表示します
 - 0.4.0-alpha（v2.8.0〜）から、あなたの答えを待っている AI の質問（TODO の一覧を使っているとき）と、長く止まっている案件・閉じ忘れの案件（「片づける候補」。Jev 実験版を入れた環境）を出します
+- 0.5.0-alpha（v2.9.0〜）から、案件を「これから・進行中・一時停止・完了・中止」の列に並べて見られます（見るだけ）。状態が実態とずれていそうな案件は、列の下に理由つきで分けます
 - 中止した Project（cancelled）を絞り込みと件数に出し、中止の記録を詳細に表示します。運用タスク（`recurrence`）は進捗から外し、タスクの表に実行時期と期限を出します
 - 一覧を、作業記録（backlog・context）の更新が新しい順に並べられます（更新順・開始日順・ID 順）
 - 業務プロジェクトの表（`python3 .claude/db/business_registry.py`）を作ってある DB では、Program・業務プロジェクトごとに案件をまとめて見られます（前提と手順は [`experimental/registry-viewer/README.md`](experimental/registry-viewer/README.md) の「Program 別の表示」）
 - 各 Project に分類（所属・種類・実行環境）を付けて、一覧のバッジと絞り込みで見分けられます（`classify.py`。手順は同じ README の「分類」）
 - macOS のメニューバーアプリのソース（自分でビルドする）も同梱しています。試した結果の報告は Issue で歓迎します
+
+### 画面で決める（アルファ版: `experimental/decision-inbox/`。v2.9.0〜）
+
+AI の質問・確認を待っている成果・止まった案件をブラウザに並べ、そこで決めるローカル専用の道具です。Claude Code の質問は、画面で答えると待っている会話が再開します。成果と止まった案件は、選んだ後に会話で「画面で決めたことを反映して」と頼むと、案件に反映します。installer の対象外なので、手でコピーします。hook を入れる手順は [`experimental/decision-inbox/README.md`](experimental/decision-inbox/README.md) にあります。
+
+```bash
+cp -R experimental/decision-inbox <プロジェクト>/.claude/db/decision_inbox
+```
 
 ### 進み具合と YAML を画面で見る（アルファ版: `experimental/backlog-live/`・`experimental/yaml-viewer/`。v2.1.0〜）
 
@@ -818,7 +846,40 @@ cd <プロジェクト> && python3 tools/YamlViewer/server.py    # http://127.0.
 ```
 
 - **BacklogLive:** `backlog.yaml` からタスクの流れと「いまどこをやっているか」を図にします。保存すると数秒で表示が変わるので、Claude Code デスクトップの右ペインに出したまま作業できます。入れておくと、Stage の実行中に対象 Layer の画面を開くよう頼めます（[`experimental/backlog-live/README.md`](experimental/backlog-live/README.md)）
-- **YamlViewer:** AIPM の箱の一覧（仮説・論点・WBS・節目・ToDo）と、Layer の intent・context・backlog を表と札で読めます。`http://127.0.0.1:8772/?layer=<scope_id>` で Layer を指定して開けます（0.2.0-alpha・v2.5.0〜）。画面の左上の「案件を選ぶ」で、名前・ID・Goal の言葉から案件を探せます。古い月の Layer も開けます（0.3.0-alpha・v2.6.0〜）。入れておくと、Collection で箱を作った後にその Layer の画面を開きます（[`experimental/yaml-viewer/README.md`](experimental/yaml-viewer/README.md)）
+- **YamlViewer:** AIPM の箱の一覧（仮説・論点・WBS・節目・ToDo）と、Layer の intent・context・backlog を表と札で読めます。`http://127.0.0.1:8772/?layer=<scope_id>` で Layer を指定して開けます（0.2.0-alpha・v2.5.0〜）。画面の左上の「案件を選ぶ」で、名前・ID・Goal の言葉から案件を探せます。古い月の Layer も開けます（0.3.0-alpha・v2.6.0〜）。質問票・試作・関係者のシートも読めます（0.4.0-alpha・v2.9.0〜）。入れておくと、Collection で箱を作った後にその Layer の画面を開きます（[`experimental/yaml-viewer/README.md`](experimental/yaml-viewer/README.md)）
+
+### メニューバーで今日の状況を見る（アルファ版: `experimental/ppm-bar/`。macOS・v2.9.0〜）
+
+答えを待っている質問の件数をメニューバーに出し、押すと今日の計画と進行中の案件が見えます。閲覧専用です。既定では件数だけが出て、題名は `.ai-plc/config.yaml` の `state_reader` で許した案件の分だけ出ます（全部出すなら `--scope full` を付けてビルドします）。installer の対象外で、手でコピーして自分の Mac でビルドします（Command Line Tools が要ります）。
+
+```bash
+cp -R experimental/ppm-bar <プロジェクト>/tools/PPMBar
+python3 <プロジェクト>/tools/PPMBar/build.py --repo <プロジェクト> --out ~/Applications
+```
+
+詳しくは [`experimental/ppm-bar/README.md`](experimental/ppm-bar/README.md)。
+
+### 決まった手順をフローで流す（アルファ版: `experimental/plc-flow/`・`experimental/flow-viewer/`。v2.9.0〜）
+
+毎回同じ順で行う手順を YAML に書き、順番どおりに実行する道具と、その定義を図で見る画面です。どちらも installer の対象外で、プロジェクトの `tools/` に手でコピーして使います（Python 3.9 以上と pyyaml）。
+
+```bash
+mkdir -p <プロジェクト>/tools <プロジェクト>/.claude/flows
+cp -R experimental/plc-flow <プロジェクト>/tools/plc-flow
+cp -R experimental/flow-viewer <プロジェクト>/tools/FlowViewer
+cp experimental/plc-flow/flows/sample-echo.flow.yaml <プロジェクト>/.claude/flows/
+cd <プロジェクト> && python3 tools/plc-flow/runner.py run sample-echo --input message=hello --layer <Layer のパス>
+cd <プロジェクト> && python3 tools/FlowViewer/server.py    # http://127.0.0.1:8773/
+```
+
+- 人の承認（gate）で止まり、後から続きを再開できます。実行の記録は Layer の `Documents/` に残ります
+- LLM を呼ぶ工程には予算の上限があります（既定は1回の実行で $3・1日で $15。定価換算の目安）。`.ai-plc/config.yaml` の `plc_flow.budget_per_run_usd`・`budget_per_day_usd` で変えられます
+- FlowViewer は既定では閲覧だけです。`--allow-run` を付けて起動し、端末に出た `#token=` 付きの URL を開くと、画面からも実行できます
+- 外に出したくない文を手元の Ollama だけで扱うフロー（`local: true`）は、macOS でだけ動きます
+
+### X の投稿の取得結果を手元に積む（アルファ版: `experimental/x-ingest/`。v2.9.0〜）
+
+自分の X API の認証で取得した投稿の一覧（JSON）を、重複なしで月ごとのファイルに積むスクリプトです。X への接続と取得の機能は入っていません。使い方は [`experimental/x-ingest/README.md`](experimental/x-ingest/README.md)。
 
 ---
 
@@ -851,21 +912,44 @@ cd <プロジェクト> && python3 tools/YamlViewer/server.py    # http://127.0.
 | `plc-brief` | Project が何のためで、何ができ、どう使うかを成果物から平易に説明する（読み取り専用。v1.14.0〜） | いつでも |
 | `plc-lifecycle` | Goal 未達のまま意図的に中止（cancelled）し、理由を残す。再計画の後の再開も（v1.14.0〜。v2.0.0 で `plc-project-status` から改名） | いつでも |
 | `plc-model-routing` | タスクに合う担当モデルと Advisor 相談を選び、実行環境のモデル指定へ渡す（v1.14.0〜） | 頼んだとき、または `model_routing: true` の Layer/Task |
-| `plc-addon-op` | 持ち込みのアドオンが宣言した操作（アドオンの箱の中の1件を足す・直す・一覧にする など）を、Task を立てずに呼ぶ。引数なしで操作の一覧、`--commands` で操作ごとのコマンド `/<接頭辞>-<操作名>` を作る（v2.7.0〜） | 持ち込みのアドオンを結び付けた Layer |
+| `plc-addon-op` | 持ち込みのアドオンが宣言した操作（アドオンの箱の中の1件を足す・直す・一覧にする など）を、Task を立てずに呼ぶ。引数なしで操作の一覧、`--commands` で操作ごとのコマンド `/<接頭辞>-<操作名>` を作る（v2.7.0〜）。アドオンが操作に相談の例文を宣言していれば、操作の名前を言わない相談もその操作で受ける（v2.9.0〜） | 持ち込みのアドオンを結び付けた Layer |
+| `plc-arena-idea` | 案を評価なしで8〜10個並べ、あなたが直感で選ぶ。企画・提案・名前・記事の切り口など、どの案を選ぶかで成果が変わる仕事に使う（v2.9.0〜） | 頼んだとき |
+| `plc-reflect` | 会話を振り返り、使ったスキル・ルールの修正案を「採用案・却下・後回し」に分けて出し、選んだものだけを直す（v2.9.0〜） | 頼んだとき（案件を閉じたときに、やり直しの記録があれば1回だけ提案します） |
+| `plc-meeting` | 設定した手元のフォルダ（議事録・文字起こし）から、案件に関連する会議を `Documents/meetings` に取り込む。既定は一覧だけ（v2.9.0〜） | `.ai-plc/inbound_sources.yaml` に情報源を書いたとき |
+| `plc-local` | 案件のタスクを手元の LLM（OpenWork）に渡して進めさせ、結果を戻す。LocalLLM 限定の案件は、中身を Mac の別の利用者に置き、進捗だけを受け取る（v2.9.0〜） | OpenAI 互換の入口を持つ LLM を手元で動かし、`.ai-plc/config.yaml` の `local_llm:` を書いたとき。画面の起動と限定の案件は macOS だけ（[setup.md](core/skills/plc-local/setup.md)） |
+| `plc-flow` | 決まった手順を YAML のフロー（コマンド・LLM への1問・人の承認・別のフロー）に書き、名前で呼んで順番どおりに実行・再開する（v2.9.0〜） | [`experimental/plc-flow`](experimental/plc-flow/README.md) を手でコピーしたとき（アルファ版） |
+| `plc-jev-monitor` | 未確認の Jev 判定を一覧し、妥当か外れかを記録する（v2.9.0〜） | 実験版（`--with-jev`）を入れたとき。Claude Code だけ |
+| `codex-troubleshoot` | Codex の作業スレッドの不調（ブラウザやツールが使えない・エラーで続けられない）を切り分け、必要なら別のスレッドへ引き継ぐ（v2.9.0〜） | 頼んだとき |
+| `oss-leak-check` | 公開リポジトリに、鍵・個人情報・固有名が残っていないかを点検する（v2.9.0〜） | 頼んだとき。`gitleaks`（鍵の検出。無いと点検は通りません）が要ります。GitHub の PR・Release の文章も見るなら `gh` も |
 | `ppm-someday` | 「いつかやる」Project を Registry に貯め、1件選んで `/01-collection` の起動プロンプトにする（Layer は作らない。v1.14.0〜） | いつでも |
 | `ppm-collection` | 依頼の言葉に似た既存の案件を最大3件出し、行き先（続き・新しい Layer・再開・いつかやる）を1つ勧める（読み取り専用。v2.3.0〜） | いつでも（`/01-collection` の前に呼ぶと、同じ目的の Layer を重ねて作るのを防げます） |
 | `ppm-scan` | 指定した範囲の Notion と、自分の公開 Slack 発言から、まだ一覧に無い案件の候補を根拠つきで1回集めてメモにする（外のサービスと案件は読むだけ。書くのは収集メモ1つ。v2.3.0〜） | Notion・Slack の接続があるとき（無ければ「未取得」と返して止まります） |
 | `ppm-pmo` | 複数案件の PMO。案件間の依存の遅れ・共有する人や資源の上限超過・共通の課題を洗い出し、責任者向けの判断メモと、決定の案件別の要求・反映の照合を作る（v2.3.0〜） | 頼んだとき（Python 3 の標準ライブラリだけで動きます） |
+| `ppm-consult` | 「今どれをやるべきか」の相談。TODO の一覧・WillDo・期限・空き時間から1〜3件と開始文を返す（読み取り専用。v2.9.0〜） | いつでも（材料が無い分は「読めなかった」と添えます） |
+| `ppm-business` | 業務プロジェクトごとに、下の案件の表と短い要約を `business_status.md` に書く（v2.9.0〜） | Registry に業務プロジェクトの表があるとき。文書の置き場も決まっていれば、`/ppm-close` の最後にも動きます |
+| `ppm-portfolio`・`ppm-apply` | 仕事の全体像の新しい版を下書きに作り、採用した分だけを正本に入れる（v2.9.0〜） | `.ai-plc/config.yaml` の `portfolio.dir` を書いたとき（下の「仕事の全体像」） |
 | `ppm`（`/ppm`） | 日次の入口の振り分け。「今日の状況」「明日の計画」「この案件を再開」などの言葉から、下の日次のスキルか Stage の入口を1つ選ぶ（v2.4.0〜） | いつでも |
 | `ppm-plan` | 翌日の WillDo（その日にやる行の一覧）の案を作る。First Task・差し込み・繰り越し・TODO から・Daily Task の5つの欄に、空き時間と件数の上限に収まる範囲で入れ、承認の後に保存する（v2.4.0〜） | TODO の一覧があるとき（無ければ、同梱の雛形から作るかを聞きます） |
 | `ppm-status` | 進行中の案件（TODO の一覧）と今日の WillDo・緊急の行を表示する（読み取り専用。v2.4.0〜）。あなたの答えを待っている質問があれば最初に出す（v2.8.0〜） | いつでも（TODO の一覧や WillDo が無ければ「まだ無い」と書いて、作る入口を案内します） |
 | `ppm-capture` | 差し込みを、今日（緊急）・明日以降（日記）・TODO の一覧・いつかやる のどれかに振り分けて記録する（v2.4.0〜） | いつでも（日記は無ければ雛形から作ります。TODO の一覧へ書くときだけ、無ければ作るかを聞きます） |
 | `ppm-update` | 今日の WillDo と緊急の行に完了を付ける（v2.4.0〜） | その日の WillDo があるとき（無ければ `/ppm-plan` を案内して止まります） |
-| `ppm-close` | 終業の振り返り。実行率を出し、未完了の行ごとに 繰り越し・TODO へ・やめた を決めて WillDo の行に残す（v2.4.0〜） | その日の WillDo があるとき（無ければ `/ppm-plan` を案内して止まります） |
+| `ppm-close` | 終業の振り返り。実行率を出し、未完了の行ごとに 繰り越し・TODO へ・やめた を決めて WillDo の行に残す（v2.4.0〜）。業務プロジェクトの表と文書の置き場がある環境でだけ、最後に `ppm-business` で状況の文書を更新する（v2.9.0〜） | その日の WillDo があるとき（無ければ `/ppm-plan` を案内して止まります） |
 | `ppm-todo` | Layer と TODO の一覧のずれ（足す・外す・待ちの解消）を提案し、承認した行だけ TODO の一覧に反映する（v2.4.0〜） | TODO の一覧があるとき（無ければ、同梱の雛形から作るかを聞きます） |
 | `ppm-inflight` | Layer の intent から進行中の候補を洗い出し、TODO の一覧との差分を出す（読み取り専用。v2.4.0〜） | いつでも（TODO の一覧が無ければ、候補を全部「一覧に無い」として出します） |
 
 **日次の入口（v2.4.0〜）:** 人の1日の予定を扱う任意のスキルです。TODO の一覧（既定は `todo/todo.md`）・WillDo・日記を使い、置き場と見出しの名前は `.ai-plc/config.yaml` の `ppm:` で替えられます（書かなければ既定で動きます。キーと書式は `.claude/skills/ppm/README.md`、雛形は `.claude/skills/ppm/templates/`）。使わなくても Stage の動きは変わりません。Layer の intent・backlog が正で、TODO の一覧は案件1行の写しです。予定表は使える接続があれば読み、無ければ空き時間を聞きます。メールは既定で読みません。
+
+**仕事の全体像と業務プロジェクトの状況（任意・v2.9.0〜）:** `ppm-portfolio`・`ppm-apply`・`ppm-business` の置き場は `.ai-plc/config.yaml` に書きます。
+
+```yaml
+portfolio:
+  dir: Stock/portfolio          # 仕事の全体像・更新ルール・決めごと（書かなければ使わない）
+  business_dir: Stock/programs  # 業務プロジェクトの状況の文書（書かなければ、Stock/programs があるときだけそこ）
+```
+
+`/ppm-close` は、Registry に業務プロジェクトの表があり、この文書の置き場が決まっている環境でだけ、最後に `ppm-business` を回して、変わった業務プロジェクトの `business_status.md` を更新します。どちらかが無ければ何も起きません。git の commit・push はしません。
+
+**本人専用情報の保存先（⚠️ 試験的な機能・任意・既定はオフ・v2.9.0〜）:** 自分の好みや状況を、プロジェクトの外の自分のフォルダに保存し、次の相談で使えます。**保存は暗号化しない平文で、フォルダとファイルの権限だけで守ります。入れてはいけない情報の検査は、決まった語と形を見るだけで、完全ではありません。** 漏れて困る情報は入れないでください。macOS と Linux、Python 3.9 以上と pyyaml が要ります。始め方と限界は `.claude/skills/ai-plc/references/personal-knowledge.md` にあります。
 
 **止まっている所を見つける（v2.8.0〜）:**
 
@@ -895,11 +979,15 @@ AIPM の Layer では、論点・仮説・ToDo の「箱」を `pm-` で1件ず�
 | `/pm-issue` | 「価格をいくらにするか、を論点に足して」 |
 | `/pm-hypothesis` | 「『週1回しか家計簿を開かない』を仮説に足して。インタビューの結果で判定の案も」 |
 | `/pm-todo` | 「来週のインタビュー3件の準備を ToDo に。遅れているものも見せて」 |
+| `/pm-question` | 「仮説から質問票の下書きを作って」（v2.9.0〜） |
+| `/pm-mvp` | 「紙の申込票で試す試作を足して。どの仮説が確かめられていないかも見せて」（v2.9.0〜） |
+| `/pm-sheets` | 「この案件のシートを最新にして」（v2.9.0〜） |
+| `/pm-stakeholder` | 「この案件の関係者を見せて」（v2.9.0〜） |
 | `/pm-suggest` | 「今日の会議のメモから、論点・仮説・ToDo の候補を拾って」（書かずに候補を出す） |
 | `/pm-today` | 「今日はどれを動かすのがいい？」（1件を選ぶ） |
 | `/pm-persona` / `/pm-story` | 「新しいインタビューを受けて、ペルソナの文書のどこを直すべき？」（直す範囲の案だけ） |
 
-Codex では `$pm-issue` のように `$` で呼びます。日次・週次の締めや引継ぎは扱いません。箱の一覧（論点・仮説・ToDo・WBS）は Layer の `Sheets/` の直下に置かれます（v2.0.0〜。v1.14.0 の `Documents/aipm_project` の箱もそのまま読めます）。19文書を作らずに WBS と ToDo の表だけで進める **AIPM ライトモード**（`aipm-light`）もあり、Collection で方式の答えが無いときの既定です。完成した箱の保存先は `.ai-plc/config.yaml` の `aipm_archive` で決められ、設定が無ければ Layer の中に保存します。
+Codex では `$pm-issue` のように `$` で呼びます。日次・週次の締めや引継ぎは扱いません。箱の一覧（論点・仮説・質問票・試作・ToDo・WBS・関係者）は Layer の `Sheets/` の直下に置かれます（v2.0.0〜。v1.14.0 の `Documents/aipm_project` の箱もそのまま読めます）。19文書を作らずに WBS と ToDo の表だけで進める **AIPM ライトモード**（`aipm-light`）もあり、Collection で方式の答えが無いときの既定です。完成した箱の保存先は `.ai-plc/config.yaml` の `aipm_archive` で決められ、設定が無ければ Layer の中に保存します。
 
 ---
 
@@ -909,7 +997,7 @@ Codex では `$pm-issue` のように `$` で呼びます。日次・週次の�
 >
 > ⚠️ **外部送信あり（opt-in）。** APIキーを登録し、Layer の `intent.yaml` に `jev_monitor: true` を書いたときだけ、Layer の文や発話を字数で切ったもの（下の表。要約ではなく原文の抜粋です）を外部の判断専用モデル **Jev**（TypeSafe）に送ります。キーが無ければ何も送らず、すべてスキップされます。
 >
-> **版:** 実験版パッケージ（`experimental/jev/`）の版は **`1.12.0-exp.2`** で、前の実験版 `1.12.0-exp.1` の次の版です。実験版の番号は core の版とは別に数えます。`1.12.0-exp.2` は core 1.12.0 の上の2つ目の版で、末尾の `exp.2` はその版での通し番号です（頭の数字が core の版と一致するとは限りません。たとえば `1.8.0-exp.1` は core 1.7.1 の上に作ったものです）。スキルは core 1.12.0 のスキルを元にしており、違いは Jev 部分だけです（[CHANGELOG.md](CHANGELOG.md)）。
+> **版:** 実験版パッケージ（`experimental/jev/`）の版は **`1.12.0-exp.3`** で、前の実験版 `1.12.0-exp.2` の次の版です。実験版の番号は core の版とは別に数えます。`1.12.0-exp.3` は core 1.12.0 の上の3つ目の版で、末尾の `exp.3` はその版での通し番号です（頭の数字が core の版と一致するとは限りません。たとえば `1.8.0-exp.1` は core 1.7.1 の上に作ったものです）。スキルは core 1.12.0 のスキルを元にしており、違いは Jev 部分だけです（[CHANGELOG.md](CHANGELOG.md)）。
 >
 > 🧊 **1.12.0-exp.2 から、会話監視 hook と成功条件カバー判定は凍結中です。** 作者の試行で、会話監視は人が判定したヒントの約3分の2が外れ、成功条件カバー判定は役に立ったヒントがありませんでした。どちらも新しく有効にしないでください（カバー判定は `/02-inception-jev` から呼ばなくなりました。会話監視 hook を settings に登録している場合は外してかまいません）。Backtrack の異常ヒントとステータス点検は、これまでどおり使えます。
 
@@ -938,12 +1026,12 @@ AI-PLC の作業中に、Jev に「前の段階に戻るべき兆しはないか
 ./install-cc.sh --dry-run --target /path/to/your/project --with-jev
 ```
 
-- 入る場所: スキル `.claude/skills/ai-plc-jev/`、コマンド `.claude/commands/01-collection-jev.md`〜`04-operation-jev.md`、スクリプトと説明書 `.claude/ai-plc-jev/scripts/`。core のファイルは書き換えません。`--with-jev` を付けないインストールの結果は従来と同じです
+- 入る場所: スキル `.claude/skills/ai-plc-jev/`・`.claude/skills/plc-jev-monitor/`、コマンド `.claude/commands/01-collection-jev.md`〜`04-operation-jev.md`、スクリプトと説明書 `.claude/ai-plc-jev/scripts/`。core のファイルは書き換えません。`--with-jev` を付けないインストールの結果は従来と同じです
 - **Claude Code 専用です。** `install.sh cursor --with-jev`・`install.sh codex --with-jev`・`install-cursor.sh --with-jev` は「実験版は Claude Code 専用」というエラーで終了コード 2、`install-codex.sh --with-jev` は `unrecognized arguments: --with-jev` で終了コード 2 になります（どちらも何も書き込みません）
 - 必要なもの: Python 3.9 以上と `pyyaml`
 - インストール後は、新しいチャットで `/01-collection-jev` から始めます。新しい Layer では `/01-collection-jev` の最後に「Jev監視を有効にしますか」と1行で聞かれ、承認すると `intent.yaml` に `jev_monitor: true` が書かれます（機密などに当たる Layer では聞かれず `false` のまま）。既存の Layer で試すなら、`intent.yaml` に `jev_monitor: true` を手で書き、Stage 4 を `/04-operation-jev` で回します
 
-### 前の実験版（1.12.0-exp.1 など）から上げる
+### 前の実験版（1.12.0-exp.2 など）から上げる
 
 ```bash
 # 先に確認する（conflicts が [] なら更新できる）
@@ -951,17 +1039,18 @@ AI-PLC の作業中に、Jev に「前の段階に戻るべき兆しはないか
 ./install.sh --target /path/to/your/project cc --with-jev
 ```
 
-- 現在のcheckoutでは core も同時に 2.8.0 に上がります。上がったかどうかは、`.ai-plc-version` が `2.8.0`、台帳（`.ai-plc-install-manifest`）の `experimental_jev` の `package_version` が `1.12.0-exp.2` になっていることで確かめられます。1.8.1-exp.1・1.8.0-exp.1 からも同じ手順で上げられます
+- 現在のcheckoutでは core も同時に 2.9.0 に上がります。上がったかどうかは、`.ai-plc-version` が `2.9.0`、台帳（`.ai-plc-install-manifest`）の `experimental_jev` の `package_version` が `1.12.0-exp.3` になっていることで確かめられます。1.8.1-exp.1・1.8.0-exp.1 からも同じ手順で上げられます
 - `--with-jev` を付けずに更新すると、core だけが上がり、実験版は前の版のまま残ります。前の版の実験版スキルは core 1.8.1 の時点のもので、Construction を既定で省く変更と自動完走（/goal）に対応していないので、実験版も一緒に上げてください
-- 1.12.0-exp.2 を入れた後に、前の実験版を配る checkout の installer で `--with-jev` を付けると、`[CONFLICT] component downgrade refused: experimental_jev` などの行を出して止まり、何も書き換えません。前の版に戻したいときは、今の checkout で `uninstall.sh cc` してから、前の版の checkout で入れ直します
+- 1.12.0-exp.3 を入れた後に、前の実験版を配る checkout の installer で `--with-jev` を付けると、`[CONFLICT] component downgrade refused: experimental_jev` などの行を出して止まり、何も書き換えません。前の版に戻したいときは、今の checkout で `uninstall.sh cc` してから、前の版の checkout で入れ直します
 
-**この版で変えたこと**（前の実験版 1.12.0-exp.1 との違い）:
+**この版で変えたこと**（前の実験版 1.12.0-exp.2 との違い）:
 
-- **会話監視 hook と成功条件カバー判定を凍結しました。** `/02-inception-jev` はカバー判定を呼ばず（`jev_monitor: true` でも）、`/02-inception-jev`・`/03-construction-jev`・`/04-operation-jev` の会話監視の案内は「登録しない（登録済みなら外してよい）」に変えました。スクリプトは残しますが更新しません。Backtrack の異常ヒント（`/04-operation-jev` の 5.5b・6b）とステータス点検は変わりません
-- **`KNOWN_RELEASES.sha256`:** 1.12.0-exp.1 の配布物のハッシュを足しました
-- この実験版リリースでは Python のコードと installer の処理は変えていません。現在のcoreは2.8.0ですが、この実験版はcore 1.12.0時点のままです
+- **`/plc-jev-monitor` を足しました。** 未確認の Jev 判定を一覧し、妥当か外れかを記録するスキルです（`.claude/skills/plc-jev-monitor/` に入ります）
+- **ステータス点検:** YAML として読めない計画ファイルがあるとき、件数を出し、「食い違いなし」とは出さないようにしました。`--apply` に `--layer` などを付けたときのエラーには、直し方を足しました
+- **`KNOWN_RELEASES.sha256`:** 1.12.0-exp.2 の配布物のハッシュを足しました
+- Jev の判定は変えていません。現在の core は 2.9.0 ですが、`-jev` のスキルは core 1.12.0 の時点のままです
 
-それより前の変更（1.12.0-exp.1 など）は CHANGELOG にあります。
+それより前の変更（1.12.0-exp.2 など）は CHANGELOG にあります。
 
 ### キー登録
 
@@ -998,6 +1087,8 @@ settings に足しただけでは何も送りません。有効になるのは�
 
 ### 判定の採否の記録
 
+`/plc-jev-monitor`（1.12.0-exp.3〜）に「未確認の Jev 判定を見せて」と頼むと、一覧と記録ができます。コマンドで行うときは次のとおりです。
+
 各判定の行に出る decision_id で、妥当なら `accept`、外れなら `reject` を記録します（`python3 .claude/ai-plc-jev/scripts/jev_bt_monitor.py --override <decision_id> accept`）。記録漏れは `python3 .claude/ai-plc-jev/scripts/jev_bt_monitor.py --pending --layer <Layer パス>` で一覧でき（貼り付け用の1行「Jev判定 … は accept」も出ます）、まとめて記録するときは、一覧で見た ID を渡して `--override-pending accept --layer <Layer パス> --only <ID>・<ID> [--except <違うID> ...]` を使います（一覧の後にできた判定は記録せず、記録済みは二重に書きません）。
 
 ### 止め方
@@ -1014,7 +1105,7 @@ settings に足しただけでは何も送りません。有効になるのは�
 
 ### 外し方（uninstall）と残るデータ
 
-実験版だけを外すオプションはありません。`./uninstall.sh --target /path/to/your/project cc`（`both` / `all` でも可）で、core と一緒に実験版のファイル・その `.bak`・空になった `.claude/ai-plc-jev/` と `.claude/skills/ai-plc-jev/` が消えます。
+実験版だけを外すオプションはありません。`./uninstall.sh --target /path/to/your/project cc`（`both` / `all` でも可）で、core と一緒に実験版のファイル・その `.bak`・空になった `.claude/ai-plc-jev/`・`.claude/skills/ai-plc-jev/`・`.claude/skills/plc-jev-monitor/` が消えます。
 
 - `uninstall.sh cursor` / `codex` では実験版は消えません（Claude Code 側の持ち物のため）
 - `--with-jev` で入れた後にフラグなしで `install cc` し直しても、実験版は残ります。外したいときは `uninstall.sh cc` の後に、フラグなしで入れ直してください
@@ -1041,11 +1132,11 @@ rm -rf .claude/db/status_hygiene
 
 ### 既知の制約
 
-- **中断した uninstall の後片付け（1.8.1-exp.1 で対応）:** uninstall の後処理（`.bak` と空ディレクトリの掃除）の最中にプロセスが落ち、次に実行したのが codex 経路（`install-codex.sh` / `install.sh codex`）だった場合や、後処理の再開中にもう一度落ちた場合に、実験版のファイルの `.bak` と `.claude/ai-plc-jev/`・`.claude/skills/ai-plc-jev/` が残ることがありました。1.8.1-exp.1 からは、cc を含む uninstall（`uninstall.sh cc` / `both` / `all`）を実行すると残り物を掃除し、`[OK] experimental_jev: removed N leftover backup file(s) of an interrupted cleanup` と出ます。台帳が無くて uninstall がエラーで止まる環境でも、残り物だけを掃除してから同じエラーで止まります。消すのは、中身が既知の実験版（`experimental/jev/KNOWN_RELEASES.sha256`）か今の配布物と一致する `.bak` と、それで空になった2つのディレクトリだけです。一致しない `.bak`（自分で編集したものなど）は消さずに残し、`[WARN] experimental_jev: N backup file(s) with unknown content kept` で始まる行が出ます。残っているのは自分で編集した中身なので、**消す前に一覧で確かめ、残したいものはプロジェクトの外へ退避してください。** 対象プロジェクトのルートで、まず 1・2 を実行します（一覧・退避ファイルは親ディレクトリに書くので、同じ名前のファイルがあれば先に名前を変えてください）:
+- **中断した uninstall の後片付け（1.8.1-exp.1 で対応）:** uninstall の後処理（`.bak` と空ディレクトリの掃除）の最中にプロセスが落ち、次に実行したのが codex 経路（`install-codex.sh` / `install.sh codex`）だった場合や、後処理の再開中にもう一度落ちた場合に、実験版のファイルの `.bak` と `.claude/ai-plc-jev/`・`.claude/skills/ai-plc-jev/` が残ることがありました。1.8.1-exp.1 からは、cc を含む uninstall（`uninstall.sh cc` / `both` / `all`）を実行すると残り物を掃除し、`[OK] experimental_jev: removed N leftover backup file(s) of an interrupted cleanup` と出ます。台帳が無くて uninstall がエラーで止まる環境でも、残り物だけを掃除してから同じエラーで止まります。消すのは、中身が既知の実験版（`experimental/jev/KNOWN_RELEASES.sha256`）か今の配布物と一致する `.bak` と、それで空になった実験版のディレクトリだけです。一致しない `.bak`（自分で編集したものなど）は消さずに残し、`[WARN] experimental_jev: N backup file(s) with unknown content kept` で始まる行が出ます。残っているのは自分で編集した中身なので、**消す前に一覧で確かめ、残したいものはプロジェクトの外へ退避してください。** 対象プロジェクトのルートで、まず 1・2 を実行します（一覧・退避ファイルは親ディレクトリに書くので、同じ名前のファイルがあれば先に名前を変えてください）:
 
   ```bash
   # 1. 残ったファイルを一覧にして確かめる
-  { find .claude/ai-plc-jev .claude/skills/ai-plc-jev -type f 2>/dev/null; find .claude/commands -maxdepth 1 -type f -name '0[1-4]-*-jev.md.bak.*' 2>/dev/null; } > ../ai-plc-jev-left.txt
+  { find .claude/ai-plc-jev .claude/skills/ai-plc-jev .claude/skills/plc-jev-monitor -type f 2>/dev/null; find .claude/commands -maxdepth 1 -type f -name '0[1-4]-*-jev.md.bak.*' 2>/dev/null; } > ../ai-plc-jev-left.txt
   cat ../ai-plc-jev-left.txt
   # 2. 一覧のファイルをプロジェクトの外にまとめて退避し、中身を表示する
   tar -czf ../ai-plc-jev-kept.tar.gz -T ../ai-plc-jev-left.txt && tar -tzf ../ai-plc-jev-kept.tar.gz
@@ -1055,7 +1146,7 @@ rm -rf .claude/db/status_hygiene
 
   ```bash
   # 3. 消す
-  tar -tzf ../ai-plc-jev-kept.tar.gz > /dev/null && rm -rf .claude/ai-plc-jev .claude/skills/ai-plc-jev && find .claude/commands -maxdepth 1 -type f -name '0[1-4]-*-jev.md.bak.*' -delete
+  tar -tzf ../ai-plc-jev-kept.tar.gz > /dev/null && rm -rf .claude/ai-plc-jev .claude/skills/ai-plc-jev .claude/skills/plc-jev-monitor && find .claude/commands -maxdepth 1 -type f -name '0[1-4]-*-jev.md.bak.*' -delete
   ```
 
   `.claude/commands/` に残した編集済みのコマンド本体（`0x-*-jev.md`。`.bak` でないもの）はこの手順では消えないので、要らなければ手で消してください。
@@ -1184,14 +1275,16 @@ ai-plc/
 │   ├── skills/ai-plc/scripts/  # アドオンの判定（plc_addon_select.py ほか）
 │   ├── skills/aipm-guided/  # 同梱アドオン AIPM（pm- の操作は ops/）
 │   ├── skills/plc-*/      # plc-db-sync / plc-consult / plc-backfill / plc-auto / plc-next / plc-decision / plc-brief
-│   │                      # plc-lifecycle / plc-model-routing / plc-addon-op
+│   │                      # plc-lifecycle / plc-model-routing / plc-addon-op / plc-arena-idea / plc-reflect / plc-meeting / plc-local / plc-flow
+│   ├── skills/codex-troubleshoot/ ・ oss-leak-check/  # 層に属さない道具
 │   ├── skills/ppm-*/      # ppm-registry / ppm-audit / ppm-viewer / ppm-someday / ppm-collection / ppm-scan / ppm-pmo
+│   │                      # ppm-consult / ppm-business / ppm-portfolio / ppm-apply
 │   │                      # 日次の入口: ppm（部品 ppm_files.py・雛形）/ ppm-plan / ppm-status / ppm-capture / ppm-update / ppm-close / ppm-todo / ppm-inflight
 │   │                      # （AI-PLC の PPM スキル）
 │   ├── rules/             # system / session / adaptive / model-routing
 │   └── db/                # init_db.py / plc_query.py / sync.py / project_lifecycle.py / plc_explain.py
-│                          # aiplc_paths.py / business_registry.py / shared_stock.py
-├── claude/                # Claude Code固有（commands〔pm- 8本を含む〕 / agents / templates）
+│                          # aiplc_paths.py / business_registry.py / shared_stock.py / quick_items.py / scope_ids.py / quick_catch.py
+├── claude/                # Claude Code固有（commands〔pm- 12本を含む〕 / agents / templates）
 ├── cursor/                # Cursor固有（.mdc rules）
 ├── codex/                 # Codex adapter Skills / AGENTS template
 ├── lib/                   # transaction・owner対応の共通installer実装
@@ -1201,6 +1294,11 @@ ai-plc/
 ├── experimental/registry-viewer/  # Registry ビューア（アルファ版。installer 対象外・手でコピー）
 ├── experimental/backlog-live/     # BacklogLive（進み具合のライブ表示。アルファ版・手でコピー）
 ├── experimental/yaml-viewer/      # YamlViewer（箱の一覧と Layer の YAML を表で読む。アルファ版・手でコピー）
+├── experimental/decision-inbox/   # 「決めること」の画面（質問・成果・止まった案件を画面で決める。アルファ版・手でコピー）
+├── experimental/plc-flow/         # plc-flow（決まった手順のフローのランナー。アルファ版・手でコピー）
+├── experimental/flow-viewer/      # FlowViewer（フローの図と実行。アルファ版・手でコピー）
+├── experimental/ppm-bar/          # PPMBar（メニューバーで今日の状況を見る。macOS・アルファ版・手でコピー）
+├── experimental/x-ingest/         # XIngest（X の投稿の取得結果を手元に積む。アルファ版・手でコピー）
 └── docs/                  # ARCHITECTURE.md
 ```
 </details>
@@ -1215,3 +1313,5 @@ ai-plc/
 ## License
 
 MIT License — See [LICENSE](LICENSE).
+
+`core/skills/plc-local/Tools/vendor/yaml/` は PyYAML 6.0.2（MIT License）を同梱したものです。ライセンス文は同じフォルダの `LICENSE` にあります。

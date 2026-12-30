@@ -30,7 +30,7 @@ Layerトップページは「成果物セクション（上部）+ AI-PLC管理�
 
 - **3層（仕事の情報の置き場）:** ポートフォリオ層（`ppm-`。案件をまたいで全体を見る・振る）＞プロジェクト層（AI-PLC。Layer・Stock）＞ワークパッケージ層（`pm-`。AIPM の箱）。上の層は下から要約を受け、中身の正本は下の層に置く。役割・正本・受け渡し・語の書き分けは `.claude/skills/ai-plc/references/three-tiers.md` が正本
 - **業務Project（任意）:** 公開版では業務Project の表（`.claude/db/business_registry.py`）は任意で、既定では読まない。使うときも業務Project を親 Layer や Program に読み替えず、子の完了を業務成果へ自動伝播しない
-- **個別Projectの表示名:** 現在目的は intent.goal、人向け表示名は intent.display_name（未設定なら scope_name）、Registry の現在名は projects.name への承認済み投影。scope_name・ID・path は固定。改名の判断と反映の手順は `ppm-registry/SKILL.md`（命名の判断と表示名の限定更新）が正本
+- **個別Projectの表示名:** 現在目的は intent.goal、人向け表示名は intent.display_name（未設定なら scope_name）、Registry の現在名は projects.name への承認済み投影。scope_name・ID・path は固定。改名の判断と反映の手順は `ppm-registry/SKILL.md`（命名の判断と表示名の限定更新）が正本（細かい照合・取り消し・事前の許可は `.claude/skills/ai-plc/references/display-name.md`）
 
 ## 4. Mob Checkpoint 共通ルール
 
@@ -55,14 +55,14 @@ RUL_plc_system（本ファイル）→ 全SKL_plc_* が参照。補助ルール:
 
 | 層 | 種別 | 形 | 置き場所（CC） | 例 |
 | --- | --- | --- | --- | --- |
-| ポートフォリオ層 | 案件をまたいで全体を見る・振る（PPM＝プロジェクトポートフォリオマネジメント）、任意で使える日次の入口 | `ppm` ・ `ppm-<機能>` | `.claude/skills/ppm-<機能>/SKILL.md`（audit・registry・someday・viewer・pmo・scan・collection と、日次の入口の plan・status・todo・capture・update・close・inflight）。日次の入口の共通の部品（設定を読む `ppm_files.py`・雛形・振り分けの `ppm_route.py`）と入口の `/ppm` は `.claude/skills/ppm/`。scan・collection と、日次の入口のうち inflight 以外（`/ppm` を含む）は `.claude/commands/` にも呼び出し用ラッパーがある | `/ppm-registry` ・ `/ppm-audit` ・ `/ppm-plan` |
-| プロジェクト層 | パイプライン Stage | `0N-<stage>`（Jev 実験版の末尾 `-jev` は凍結中 — RUL_plc_adaptive §5 ルール6） | `.claude/skills/ai-plc/`（本体）＋ `.claude/commands/`（呼び出し用ラッパー） | `/01-collection` ・ `/04-operation` |
-| プロジェクト層 | ユーティリティ（案件の中を見る・直す補助） | `plc-<機能>`（kebab-case） | `.claude/skills/plc-<機能>/SKILL.md`（直下。CC は `.claude/skills/` の1階層だけを認識する。中身は SKILL.md 1ファイルで、処理は既存スクリプトを呼ぶ） | `/plc-brief` ・ `/plc-lifecycle` |
+| ポートフォリオ層 | 案件をまたいで全体を見る・振る（PPM＝プロジェクトポートフォリオマネジメント）、任意で使える日次の入口 | `ppm` ・ `ppm-<機能>` | `.claude/skills/ppm-<機能>/SKILL.md`（audit・registry・someday・viewer・pmo・scan・collection・consult・apply・business・portfolio と、日次の入口の plan・status・todo・capture・update・close・inflight）。日次の入口の共通の部品（設定を読む `ppm_files.py`・雛形・振り分けの `ppm_route.py`）と入口の `/ppm` は `.claude/skills/ppm/`。scan・collection・consult・apply と、日次の入口のうち inflight 以外（`/ppm` を含む）は `.claude/commands/` にも呼び出し用ラッパーがある | `/ppm-registry` ・ `/ppm-audit` ・ `/ppm-plan` |
+| プロジェクト層 | パイプライン Stage | `0N-<stage>`（Jev 実験版 `--with-jev` のコマンドは末尾に `-jev` — RUL_plc_adaptive §5 ルール6） | `.claude/skills/ai-plc/`（本体）＋ `.claude/commands/`（呼び出し用ラッパー） | `/01-collection` ・ `/04-operation` |
+| プロジェクト層 | ユーティリティ（案件の中を見る・直す補助） | `plc-<機能>`（kebab-case） | `.claude/skills/plc-<機能>/SKILL.md`（直下。CC は `.claude/skills/` の1階層だけを認識する。処理のスクリプトは、同じフォルダか既存の置き場のものを呼ぶ） | `/plc-brief` ・ `/plc-lifecycle` |
 | ワークパッケージ層 | AIPM の箱の操作（同梱の PM アドオンを選んだ Layer だけ） | `pm-<機能>` | `.claude/commands/`＋`.claude/skills/aipm-guided/` | `/pm-issue` ・ `/pm-suggest` |
 
 - **`ppm-` と `pm-` は1文字違い。** `ppm-`＝ポートフォリオ層（案件をまたいで全体を見る・振る）、`pm-`＝ワークパッケージ層（1つの案件の AIPM の箱の中を操作する）。外に出すときは「AI-PLC の PPM スキル」と書く（単独の「AI-PPM」と書かない）。日本語の説明では初出で「プロジェクトポートフォリオマネジメント（PPM）」と書き、プロダクト・ポートフォリオ・マネジメントと区別する
-- 現行のポートフォリオ層（公開版に入っているもの）: 案件をまたいで見る7つ — ppm-audit（点検と、止まっている案件の片づけ。スクリプトは実験版）/ ppm-registry / ppm-someday / ppm-viewer / ppm-pmo（複数案件の PMO）/ ppm-scan（外から案件の候補を集める）/ ppm-collection（依頼に似た既存の案件を照らす）。任意で使える日次の入口 — ppm（入口・振り分け）/ ppm-plan（翌日の WillDo）/ ppm-status（状況確認）/ ppm-todo（TODO の一覧の見直し）/ ppm-capture（差し込み）/ ppm-update（完了の反映）/ ppm-close（終業）/ ppm-inflight（進行中の候補の洗い出し）。日次の入口は TODO の一覧（既定は `todo/todo.md`）と日付フォルダの WillDo・日記を使い、置き場と見出しは `.ai-plc/config.yaml` の `ppm:` で替えられる。使わなくても Stage の動きは変わらず、別の TODO 管理を使う人は今までどおりそちらで扱う。現行のユーティリティ（論理名は `SKL_plc_<機能>`。例: SKL_plc_brief）: plc-lifecycle（Project中止/再開・§21） / plc-consult / plc-brief / plc-decision / plc-next / plc-backfill / plc-auto / plc-model-routing / plc-db-sync（旧 `ai-plc-db-sync`。Cowork プラグイン版は作り直しまで旧名で残る）。現行のワークパッケージ層: pm-init / pm-persona / pm-story / pm-issue / pm-hypothesis / pm-todo / pm-today / pm-suggest
-- 持ち込みのアドオンが宣言した操作の入口: plc-addon-op（ユーティリティの1つ。論理名 SKL_plc_addon_op。この入口が宣言を読んで動く。接頭辞を宣言したアドオンは、操作ごとの `/<接頭辞>-<操作>` のコマンドも作れる。作り方は plc-addon-op の SKILL）
+- 現行のポートフォリオ層（公開版に入っているもの）: 案件をまたいで見る11本 — ppm-audit（点検と、止まっている案件の片づけ。スクリプトは実験版）/ ppm-registry / ppm-someday / ppm-viewer / ppm-pmo（複数案件の PMO）/ ppm-scan（外から案件の候補を集める）/ ppm-collection（依頼に似た既存の案件を照らす）/ ppm-consult（今どの仕事をやるべきかの相談）/ ppm-business（業務プロジェクトごとの状況の文書）/ ppm-portfolio（仕事の全体像の更新の下書き）/ ppm-apply（採用した下書きを正本に反映）。任意で使える日次の入口 — ppm（入口・振り分け）/ ppm-plan（翌日の WillDo）/ ppm-status（状況確認）/ ppm-todo（TODO の一覧の見直し）/ ppm-capture（差し込み）/ ppm-update（完了の反映）/ ppm-close（終業）/ ppm-inflight（進行中の候補の洗い出し）。日次の入口は TODO の一覧（既定は `todo/todo.md`）と日付フォルダの WillDo・日記を使い、置き場と見出しは `.ai-plc/config.yaml` の `ppm:` で替えられる。使わなくても Stage の動きは変わらず、別の TODO 管理を使う人は今までどおりそちらで扱う。現行のユーティリティ（論理名は `SKL_plc_<機能>`。例: SKL_plc_brief）: plc-lifecycle（Project中止/再開・§21） / plc-consult / plc-brief / plc-decision / plc-next / plc-backfill / plc-auto / plc-model-routing / plc-arena-idea（案を評価なしで並べ、利用者が直感で選ぶ。頼まれたときだけ）/ plc-reflect（会話を振り返り、スキル・ルールの修正案を出す。頼まれたときだけ）/ plc-meeting（設定した手元のフォルダから、案件に関連する会議を Documents/meetings へ取り込む。情報源を設定した Layer だけ）/ plc-local（タスクを手元の LLM に渡す・戻す。LocalLLM 限定の案件は進捗だけを受け取る。任意。つなぎ先は `.ai-plc/config.yaml` の `local_llm:`）/ plc-flow（`.claude/flows/` に書いた決まった手順を順番どおりに実行する。ランナーの `experimental/plc-flow` を手でコピーしたときだけ）/ plc-jev-monitor（Jev 判定の回収と記録。実験版 `--with-jev` に入っている）/ plc-db-sync（旧 `ai-plc-db-sync`。Cowork プラグイン版は作り直しまで旧名で残る）。層に属さない道具: codex-troubleshoot（Codex の作業スレッドの不調の切り分けと引継ぎ）/ oss-leak-check（公開リポジトリに鍵・個人情報・固有名が残っていないかの点検）。現行のワークパッケージ層: pm-init / pm-persona / pm-story / pm-issue / pm-hypothesis / pm-question（仮説から質問票を作り、本人の言葉で残す／外すを確定する）/ pm-mvp（仮説を確かめる試作の一覧）/ pm-todo / pm-sheets（WBS・ToDo などのシートを backlog と成果物に合わせる）/ pm-stakeholder（関わる人のシート）/ pm-today / pm-suggest
+- 持ち込みのアドオンが宣言した操作の入口: plc-addon-op（ユーティリティの1つ。論理名 SKL_plc_addon_op。この入口が宣言を読んで動く。接頭辞を宣言したアドオンは、操作ごとの `/<接頭辞>-<操作>` のコマンドも作れる。操作に相談の例文（ask_examples）を宣言したアドオンでは、操作の名前を言わない相談もこの入口で受ける。作り方は plc-addon-op の SKILL）
 - **旧名は残さない:** v2.0.0 で改名したスキル（ポートフォリオ層の4つ・plc-lifecycle・pm-suggest）の旧名は使わない。新旧の読み替えは CHANGELOG の v2.0.0 の表にある
 - **語の書き分け**（層／Layer／tier、プロジェクト層／案件／業務プロジェクト、プログラム、WBS の行、Stock、PPM）と**日本語の呼び名の対応表**は `.claude/skills/ai-plc/references/three-tiers.md` §4・§5 が正本。新しく書くものから従い、過去の記録は一括で書き換えない
 
@@ -83,7 +83,7 @@ RUL_plc_system（本ファイル）→ 全SKL_plc_* が参照。補助ルール:
 - **wiki（.claude/wiki/）** = プロジェクト横断・共有可能な知見。バグパターン・設計判断・環境固有制約はここ（運用は§11、Lintは§10）
 - **CC native memory（~/.claude/projects/&lt;repo&gt;/memory/）** = ユーザーモデル・好み・参照（user/feedback/reference 型のみ。**project 型は作らない**）。PJ の状態と Layer の中の約束は Layer の intent・backlog が正（Registry の projects はその写し）、オーナーの残作業はあなたの TODO 管理が正（同梱の日次の入口 `/ppm-todo` を使うなら TODO の一覧。案件は1行だけ置く。AIPM を選んだ案件の論点 I・ToDo D は箱の一覧〔sheets_v1 は `Sheets/` の直下、それより前の形は `Documents/aipm_project/registers/`〕が正で、TODO 管理へは書き写さない）。Layer が閉じても続く禁止は feedback 型、閉じても使う参照は reference 型に書く。**概念ページ原則（LLM Wiki準拠）:** 1ファイル=独立して参照される1概念。frontmatterのtypeがSchema、MEMORY.mdがindex、`[[名前]]`で相互リンク。時点情報（現在のフォーカス等）は概念ページに置かず、backlog/logに置く
 
-振り分け: バグ・技術知見・PJ横断パターン→wiki / ユーザーの判断パターン・好み→native memory（feedback）。両方に重複させない。native memoryのユーザーモデルに基づいて対応を調整する。本人専用のプロフィール・価値観・期間限定の状況は §22 のとおり共有の置き場へ写さない。
+振り分け: バグ・技術知見・PJ横断パターン→wiki / ユーザーの判断パターン・好み→native memory（feedback）。両方に重複させない。native memoryのユーザーモデルに基づいて対応を調整する。本人専用のプロフィール・価値観・期間限定の状況は §22 のとおり扱い、共有の置き場へ写さない。
 
 ## 8. 🔄 Post-Deliver Propagation ルール
 
@@ -173,7 +173,7 @@ wiki配下の知識ベース健全性を検証する（軽量はSKL_plc_04_opera
 
 ## 16. 🔍 コンテキスト収集優先順位
 
-🔴 Flow日付フォルダ → 🔴 Stock/programs → 🔴 Local横断検索（Grep/Glob/serena） → 🔴 Project Registry照会（plc_query） → 🔴 wiki（設計知見・過去の学び） → 🟡 native memory（ユーザーモデル・好み・参照） → 🟡 接続済みMCP検索（Notion/Drive/Gmail/GitHub等） → 🟡 チームスペース/Slack → 🔵 Web検索。
+🔴 Flow日付フォルダ → 🔴 Stock/programs → 🔴 Local横断検索（Grep/Glob/serena） → 🔴 Project Registry照会（plc_query） → 🔴 wiki（設計知見・過去の学び） → 🟡 native memory（ユーザーモデル・好み・参照） → 🟡 会議の情報源（intent に `inbound` のある Layer だけ。plc-meeting） → 🟡 接続済みMCP検索（Notion/Drive/Gmail/GitHub等） → 🟡 チームスペース/Slack → 🔵 Web検索。
 
 **内部・既存資産を最優先**し、外部は不足時のみ。**利用可能なものだけ使う**（未接続MCP・未導入ツール・serena無しは黙ってスキップし、エラーにしない）。各収集は §17 に従い件数を絞る。
 
@@ -231,10 +231,18 @@ Project Registry の状態は `planned / active / paused / completed / cancelled
 - 再開は明示の再開承認と replan_ref を伴う active への遷移だけ。異なる Goal なら新 Project を作り置換先として結ぶ
 - 外部 Notion への中止 metadata 同期は未対応・別承認（他 status へ黙って変換しない）
 
-## 22. 本人専用情報
+## 22. 本人専用情報の入口（試験的・任意・既定はオフ）
 
-公開版には本人専用情報の store は無い。本人のプロフィール・好み・価値観・期間限定の状況を、共有の Context・wiki・native memory・リポジトリへ写さない。
+**試験的な機能。** 保存は暗号化しない平文で、フォルダとファイルの権限だけで守る。入れてはいけない情報の検査は語と形によるもので、完全ではない。始める前に、この3つを利用者に伝える。
+
+利用者のプロフィール・好み・価値観・期間限定の状況（選んだときだけ、自分の健康と、許可した案件の関係者のシートの行）は、プロジェクトの外の専用の保存先（`.claude/skills/ai-plc/scripts/personal_knowledge_entry.py`）で扱う。
+
+- **発動条件:** 利用者が初回の設定を済ませていて、利用者だけが見る相談（01-collection Phase 4・04-operation Phase 3/7・plc-consult・plc-brief・plc-backfill、利用者がその場にいる ppm-plan・ppm-consult の計画の相談）のときだけ。未設定なら何もせず、本来の作業を続ける
+- **読まない:** 利用者のほかに見る人がいる案件（会社・共有）、見る人を確かめられない案件、利用者が読み書きを止めた依頼、plc-next、利用者がその場にいない実行（定期実行・`claude -p`・サブエージェント）では、設定のファイルも読まない
+- **見分け方（`boundary`）:** 案件のフォルダと成果物を、利用者のほかに見る人がいるかで決める。`classification.affiliation: company` は仕事の案件という印で、`boundary` の値を意味しない。迷ったら `unknown` にする（読まない）
+- 設定の有無にかかわらず、本文を共有の Context・wiki・native memory・リポジトリへ写さない。保存先を読んだ会話で、続けて会社・共有の案件の作業をしない
+- 始め方・手順・限界は `.claude/skills/ai-plc/references/personal-knowledge.md` が正本
 
 ---
-**作成日:** 2026-04-07 ｜ **更新日:** 2026-12-06 ｜ **ステータス:** Active
-**バージョン:** 3.3（§6 のユーティリティの一覧に plc-addon-op を足した）／3.2（§6 のポートフォリオ層に任意で使える日次の入口〔ppm・ppm-plan・ppm-status・ppm-todo・ppm-capture・ppm-update・ppm-close・ppm-inflight〕を足し、§7・§8 の TODO 管理の書き方を合わせた）／3.1（§3 に3層の項目と three-tiers.md への参照、§6 の呼び出し名を層ごとに〔ppm- / 0N-・plc- / pm-〕・旧名の読み替え、§7 の正本を Layer に、§21 の入口を plc-lifecycle に）／3.0（軽量化: 10/1 版（v2.9）を土台に §21 を要点へ、§22・§3 の細則を references / 各スキルへ移した。以前の版履歴は git）
+**作成日:** 2026-04-07 ｜ **更新日:** 2026-12-28 ｜ **ステータス:** Active
+**バージョン:** 3.4（§6 の一覧に、v2.9.0 で足したスキルと層に属さない道具、ワークパッケージ層の4つを足し、§16 に会議の情報源を、§22 に本人専用情報の入口〔試験的・任意〕を足した）／3.3（§6 のユーティリティの一覧に plc-addon-op を足した）／3.2（§6 のポートフォリオ層に任意で使える日次の入口〔ppm・ppm-plan・ppm-status・ppm-todo・ppm-capture・ppm-update・ppm-close・ppm-inflight〕を足し、§7・§8 の TODO 管理の書き方を合わせた）／3.1（§3 に3層の項目と three-tiers.md への参照、§6 の呼び出し名を層ごとに〔ppm- / 0N-・plc- / pm-〕・旧名の読み替え、§7 の正本を Layer に、§21 の入口を plc-lifecycle に）／3.0（軽量化: 10/1 版（v2.9）を土台に §21 を要点へ、§22・§3 の細則を references / 各スキルへ移した。以前の版履歴は git）

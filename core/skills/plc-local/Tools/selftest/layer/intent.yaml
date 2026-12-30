@@ -1,0 +1,10 @@
+scope_id: LOCAL-SELFTEST
+scope_name: restricted-selftest
+display_name: 限定の置き場の試験（架空）
+status: active
+goal:
+  description: 渡されたメモを、読む人が1分で分かる要約にする（架空の資料での試験）
+  success_criteria:
+  - 'SC1: 要約が1つあり、メモと食い違わない'
+classification:
+  content_handling: local-only

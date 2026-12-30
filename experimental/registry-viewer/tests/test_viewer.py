@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Registry ビューアの回帰テスト（一時 SQLite・一時 Layer だけを使う。プロジェクトの DB や Flow には書かない）。
 
-    python3 -m unittest discover -s experimental/registry-viewer/tests      # 公開リポの checkout で
+    python3 -m unittest discover -s experimental/registry-viewer/tests      # AI-PLC のリポジトリの checkout で
     python3 -m unittest discover -s .claude/db/registry_viewer/tests        # プロジェクトに置いたとき
 
-DB は合成する。スキーマは core の init_db.py の create_schema()（公開リポでは core/db/、プロジェクトに置いたときは
+DB は合成する。スキーマは core の init_db.py の create_schema()（AI-PLC のリポジトリでは core/db/、プロジェクトに置いたときは
 .claude/db/）でメモリ上に作った DB から写し、見つからなければ内蔵の最小スキーマを使う（プロジェクトの DB は開かない）。
 v1.8.1〜v1.14.0 の公開版 init_db.py（英語語彙。tests/db/fixtures/init_db_v1_14_0.py）が見つかれば、そのスキーマでも
 閲覧専用のテストを回す。
@@ -26,7 +26,7 @@ sys.path.insert(0, str(HERE.parent))
 sys.dont_write_bytecode = True
 import server  # noqa: E402
 
-PUBLIC_REPO = HERE.parents[2]  # 公開リポでは <repo>/experimental/registry-viewer/tests
+PUBLIC_REPO = HERE.parents[2]  # AI-PLC のリポジトリでは <repo>/experimental/registry-viewer/tests
 INSTALLED_DB_DIR = HERE.parents[1]  # プロジェクトに置いたときは <project>/.claude/db/registry_viewer/tests
 
 
@@ -37,7 +37,7 @@ def _first(env, candidates):
     return next((c for c in candidates if c and c.is_file()), None)
 
 
-# 食い違い・機密判定のテストに使う依存。環境変数 → このプロジェクトの配置 → 公開リポの配置 の順。無ければ skip
+# 食い違い・機密判定のテストに使う依存。環境変数 → このプロジェクトの配置 → AI-PLC のリポジトリの配置 の順。無ければ skip
 _deps = server.find_dependencies(server.REPO) if server.REPO else (None, None, None)
 AUDIT_PATH = _first("AIPLC_STATUS_AUDIT", [_deps[0], PUBLIC_REPO / "experimental" / "jev" / "scripts" / "aiplc_status_audit.py"])
 _MISSING_DEPS = None if AUDIT_PATH else "aiplc_status_audit.py が見つかりません（AIPLC_STATUS_AUDIT で指定できます）"
@@ -240,7 +240,7 @@ class ReadTests(Base):
         self.assertFalse(tasks["T004"]["in_layer"])
         self.assertEqual(d["children"], ["L-9001-SG1"])
         self.assertFalse(d["writable"])
-        # pipeline_variant: jev の Layer も本体版のコマンドを出す（実験版 ai-plc-jev は凍結中）
+        # pipeline_variant: jev の Layer も本体版のコマンドを出す（Jev 監視を使うなら /0N-*-jev を自分で打つ）
         self.assertEqual(d["launch_prompt"], "/04-operation を実行してください / Layer: Flow/209901/2099-01-01/parent-layer")
 
     def test_launch_prompt_by_state(self):

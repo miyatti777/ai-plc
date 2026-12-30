@@ -40,6 +40,7 @@ SKILLS = {
     "plan": "ppm-plan", "capture": "ppm-capture", "update": "ppm-update", "close": "ppm-close",
     "collection": "ppm-collection", "scan": "ppm-scan", "someday": "ppm-someday",
     "audit": "ppm-audit", "registry": "ppm-registry", "pmo": "ppm-pmo",
+    "consult": "ppm-consult", "apply": "ppm-apply", "business": "ppm-business", "portfolio": "ppm-portfolio",
 }
 LAYER_BASES = ("Flow", ".ai-plc/projects")
 DONE = {"completed", "done", "cancelled", "dropped"}
@@ -201,7 +202,7 @@ def resume_hint(value: str, root: Path, today: date | None = None) -> dict:
     if not isinstance(depth, str) or depth not in {"simple", "standard", "complex"}:
         raise RouteError("workflow_depth は simple/standard/complex が要ります")
     rel = layer.relative_to(root).as_posix()
-    # 実験版（jev）は凍結中。pipeline_variant: jev は書き換えず、本体版として読む
+    # core は本体版を出す（Jev 監視を使うなら、実験版を --with-jev で入れたときに /0N-*-jev を自分で打つ）。pipeline_variant: jev は書き換えず、本体版として読む
     fields = {"layer": rel, "scope_id": scope, "pipeline_variant": variant or "standard",
               "variant_read_as": "standard",
               "auto_run_eligible": depth != "complex" and intent.get("mode") != "platform_builder"}

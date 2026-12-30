@@ -1,0 +1,9 @@
+# Wording that shows internal work history. One regular expression per line
+# (case-insensitive). Only generic wording here: this file is tracked by git.
+# Edit the examples below to match how your team writes.
+internal\s+use\s+only
+as (?:discussed|agreed) (?:in|at) (?:the|our) (?:\w+ )?meeting
+# "本人の決定" on its own is normal vocabulary in the published skills, so a date is required.
+本人の(?:決定|回答|承認|選択).{0,8}20\d{2}[-/年]\d{1,2}
+本人.{0,4}20\d{2}-\d{2}-\d{2}
+20\d{2}-\d{2}-\d{2}.{0,6}本人(?:の|が).{0,6}(?:決定|回答|承認|選択)

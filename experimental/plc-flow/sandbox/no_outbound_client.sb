@@ -1,0 +1,6 @@
+(version 1)
+; plc-flow: profile for the runner (and the script steps it starts). Network only to Ollama on localhost:11434.
+; Name lookups (mDNSResponder) and every other local port and unix socket are refused.
+(allow default)
+(deny network-outbound)
+(allow network-outbound (remote ip "localhost:11434"))

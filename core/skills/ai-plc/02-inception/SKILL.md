@@ -9,7 +9,7 @@ Goalを分析し、Sub-Agent Scope（SubLayer）とTask（実行単位）に再�
 
 **共通規約:** 命名は RUL_plc_system §6 / 完了報告は RUL_plc_session §7（説明の詳しさは §7.0）/ Phase遷移通知は §8 / Mob CP出力と質問UIは §9・§9.1 に従う。
 
-**ライブ表示:** ライブ表示（BacklogLive）は任意。`tools/BacklogLive/server.py`（公開版では `experimental/backlog-live` を手でコピーしたもの）があるときだけ、対象 Layer の scope_id が決まった時点で `http://localhost:8770/?layer=<scope_id>` を開く（サーバが動いていなければ `python3 tools/BacklogLive/server.py --no-browser` をバックグラウンドで起動する。Claude Code デスクトップで `.claude/launch.json` に `backlog-live` があればそのプレビューで開く。本人が「開かないで」と言ったとき・サブエージェントとして実行中は開かない）。無いとき・起動や表示ができないとき（ポート 8770 が使用中など）は何もせずに続ける（止めない）。
+**ライブ表示:** ライブ表示（BacklogLive）は任意。`tools/BacklogLive/server.py`（公開版では `experimental/backlog-live` を手でコピーしたもの）があるときだけ、対象 Layer の scope_id が決まった時点で `http://localhost:8770/?layer=<scope_id>` を開く（サーバが動いていなければ `python3 tools/BacklogLive/server.py --no-browser` をバックグラウンドで起動する。Claude Code デスクトップで `.claude/launch.json` に `backlog-live` があればそのプレビューで開く。本人が「開かないで」と言ったとき・サブエージェントとして実行中は開かない）。無いとき・起動や表示ができないとき（ポート 8770 が使用中など）は何もせずに続ける（止めない）。細かい手順は [live-viewer.md](../references/live-viewer.md)。
 
 **自動完走モード:** セッション中に RUL_plc_session §10 を指す /goal があるときは §10 に従い、Mob Checkpoint・Next Action・タスク選択で待たずに進める（無ければ本 SKILL のとおり止まる）。明示 force は §10.1。
 
@@ -81,6 +81,8 @@ Goalを2種に分類する:
 
 ### Phase 6: Mob Checkpoint — 次ステージ提案（停止）
 
+**シートの見回り（質問なし）:** 4パートを出す前に `python3 .claude/skills/aipm-guided/package.py op --layer <Layer> --name sheets.sweep --apply` を実行し、返却の `line` を完了報告に1行で出す（シートの無い Layer は「シートの見回り: シートなし→スキップ」の1行、`held` と `error`〔終了コード 1〕は理由の1行。aipm-guided が無ければ何もしない）。確定なしで書くのは状態だけの更新（ToDo の済みと日付、WBS の行への証拠と受け入れの候補の印。控えは `Context/pm_sheets/<日時>/`。範囲は aipm-guided の [ops/sheets.md](../../aipm-guided/ops/sheets.md) の「状態だけの更新」）だけで、`proposals` は案として出すだけにする。直すなら `/pm-sheets` で差分の案を1つにまとめ、本人の確定の後に書く。自動完走中は、`hold_log` があれば refactoring_log に1行残す。Re-Inception でも、承認の後に backlog を更新したら同じように実行する。
+
 ここで必ず停止し、RUL_plc_session §7 の4パートを出力する。Next Action: SubLayerあり→各SubLayerの /01-collection 起動案内 / Tasksのみ→ `construction.required` が true なら /03-construction、false なら /04-operation を案内（表記は §7.4「実行形式は環境の正」）。Tasksのみのときは、完了報告の最後に「自動で進めるなら:」として RUL_plc_session §10 の短い版 /goal（Layer パスと開始列を埋めたもの）を1行出す（complex か platform_builder の Layer では出さず「自動完走の対象外（理由）」を1行出す）。
 
 ## Re-Inception（Backtrack対応）
@@ -98,4 +100,4 @@ BT-A（ブロッカー）/ BT-B（節目再評価）/ 本人の明示指示か�
 backlog.yaml（常に） / sublayers/（SubLayer生成時） → Stage 3（要るときだけ）または Stage 4 へ。
 
 ---
-**作成日:** 2026-04-07 ｜ **更新日:** 2026-11-25 ｜ **バージョン:** 3.1（方式の記録が無い Layer を Phase 1 で止める）／3.0（方式の判定を目録と判定関数へ（読み方は同じ）／軽量化: 10/1 版（v2.3）を土台に、DevStyle binding・AIPM-FIRST・アドオン A2・命名確認の本文を外し、発動条件3つと1行参照・成果スライスの要点・Phase 5 の既定上限・Phase 4 の「OK が開始ゲート」を残す。命名確認の正本は ppm-registry。以前の版履歴は git）
+**作成日:** 2026-04-07 ｜ **更新日:** 2026-12-28 ｜ **バージョン:** 3.2（Phase 6 にシートの見回りを足した）／3.1（方式の記録が無い Layer を Phase 1 で止める）／3.0（方式の判定を目録と判定関数へ（読み方は同じ）／軽量化: 10/1 版（v2.3）を土台に、DevStyle binding・AIPM-FIRST・アドオン A2・命名確認の本文を外し、発動条件3つと1行参照・成果スライスの要点・Phase 5 の既定上限・Phase 4 の「OK が開始ゲート」を残す。命名確認の正本は ppm-registry。以前の版履歴は git）

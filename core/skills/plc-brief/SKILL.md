@@ -22,6 +22,10 @@ description: AI-PLC Projectが何のためのPJで、何ができ、どう使い
 
 共通規約は `.claude/rules/ai-plc-system.md`（§6/9/18）、`ai-plc-session.md`（§7.0/7.2/9.1）、`ai-plc-adaptive.md`（§6）。段階の細部が必要なら `.claude/skills/ai-plc/0N-<stage>/SKILL.md` を読む。
 
+**本人専用情報:** RUL_plc_system §22 の発動条件に当たるときだけ [personal-knowledge.md](../ai-plc/references/personal-knowledge.md) に従って読む。読み取り専用なので、ここからは書かない。
+
+**LocalLLM限定の案件:** intent の `classification.content_handling` が `local-only`（親の案件も見る）なら、資料と成果物の中身を読まず、intent・backlog などの状態と記録だけで説明する（中身を見ていないことを1行添える）。
+
 1. 確認時点を日時・タイムゾーン付きで記録する。`intent.yaml` と `backlog.yaml` を正本として読む。Goal/成功条件、status、workflow_depth、mode、説明設定、制約、各Taskのstatus・AC（無ければdescription）・依存・output、construction、decisions/refactoring_logを確認する。Registryのtasksは凍結された写しなので進捗の正本にしない。summaryや古い会話より実際のTask行を優先する。
 2. `context.yaml`・必要な `Context/`・主要成果物そのもの・検証レポートを読む。成果物から用途、できること、入力/使い方、結果、利用条件を確認する。最初は主要な成果物・残件に関わるものを5〜10件以内に絞り、根拠が足りない箇所だけ追加で読む。Agent定義は必要なときだけ補足確認する。ファイルの存在だけで内容・品質を合格にしない。URLや参照先が読めないときはその部分を未確認とする。機密情報を外部へ送らず、説明のための外部検索・同期・ツール導入はしない。
 3. **記録と実態を分ける。** completedのTaskについてoutputの実在・内容とACの証拠を照合する。証拠は対象版・確認日・検証範囲を確かめ、成果物が検証後に変わったら再検証済みとは言わない。更新日時の順序は疑いの手掛かりであり、版の同一性はハッシュ・snapshot等で確認する。自己申告やreviewerのNo findingsをAC充足・本人理解の証明にしない。全体完了は元Goalと成功条件にも照合する。

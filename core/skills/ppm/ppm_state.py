@@ -90,6 +90,14 @@ def _ip():
     return _load("ppm-todo", "inflight_programs.py", "ppm_inflight_programs")
 
 
+def layer_dir(root: Path, rel: str) -> Path | None:
+    """リポジトリの中のフォルダ。外を指すもの・場所として読めない文字は None"""
+    try:
+        return _st().layer_dir(root, rel)
+    except (OSError, ValueError):
+        return None
+
+
 def clean(text: str) -> str:
     text = " ".join(_tw().LINK_RE.sub(lambda m: re.sub(r"^\[([^\]]*)\]\(.*$", r"\1", m.group(0)), text or "").translate(ASCII).split())
     for pattern, word in MASKS:
@@ -108,11 +116,11 @@ def share_rule(root: Path) -> tuple[set, set]:
 
 
 def marked(node) -> bool:
-    """案件のどこかに、機密の欄（confidential… / 機密…）か privacy の印があるか"""
+    """案件のどこかに、機密の欄（confidential… / 機密…）・privacy の印・中身の扱いの印（content_handling。手元の LLM 限定）があるか"""
     if isinstance(node, dict):
         for k, v in node.items():
             key = str(k).lower()
-            if ("confidential" in key or "機密" in key) and v not in (None, False, "", [], {}):
+            if ("confidential" in key or "機密" in key or key.replace("-", "_") == "content_handling") and v not in (None, False, "", [], {}):
                 return True
             if key == "extensions" and "privacy" in str(v).lower():
                 return True
@@ -135,14 +143,14 @@ def _status(node) -> str:
 
 
 def block(text: str, key: str) -> str:
-    """YAML の本文から、いちばん上の段の key の部分だけを文字のまま取り出す（無ければ空）"""
+    """YAML の本文から、いちばん上の段の key の部分だけを文字のまま取り出す（コメントの行は除く。無ければ空）"""
     if text.lstrip().startswith("{"):
         return text if key in text else ""
     out, inside = [], False
-    for line in text.splitlines():
+    for line in text.split("\n"):
         if line[:1] not in ("", " ", "\t", "-", "#", "]", "}"):
             inside = re.match(rf"[\"']?{key}[\"']?\s*:", line) is not None
-        if inside:
+        if inside and not line.lstrip().startswith("#"):
             out.append(line + "\n")
     return "".join(out)
 
@@ -193,7 +201,7 @@ class Cases:
     def folder(self, layer) -> Path | None:
         """layer の注記の場所。リポジトリの外を指すものは読まない"""
         layer = str(layer or "").strip().rstrip("/")
-        return None if not layer or "://" in layer else _st().layer_dir(self.root, layer)
+        return None if not layer or "://" in layer else layer_dir(self.root, layer)
 
     def read(self, layer, count: bool = True) -> dict:
         d = self.folder(layer)
@@ -246,7 +254,13 @@ class Cases:
                         continue
                 if text:
                     paths = [x.strip().removesuffix("/intent.yaml") for x in re.findall(r"\bpath[\"']?\s*:\s*[\"']?([^\"'\n,}#]+)", text)]
-                    yield d.resolve(), text, {(at / x).resolve() for x in paths if x for at in (d, self.root)}
+                    places = set()
+                    for x in filter(None, paths):
+                        try:
+                            places |= {(d / x).resolve(), (self.root / x).resolve()}
+                        except (OSError, ValueError):  # 場所として読めない文字は飛ばす
+                            continue
+                    yield d.resolve(), text, places
 
     def show(self, scope, seen: tuple = ()) -> bool:
         """案件と、その親（parents と Registry の両方）を全部たどって、どれも見せてよいときだけ True。たどれなければ見せない
@@ -286,7 +300,7 @@ def ready_tasks(root: Path, folder: Path, day: date) -> int | None:
                 continue
             rel = str(sub["path"]).strip()
             for base in (d, root):  # 親のフォルダから見たパスか、リポジトリから見たパス
-                child = _st().layer_dir(root, (base / rel).relative_to(root).as_posix()) if not Path(rel).is_absolute() else None
+                child = layer_dir(root, (base / rel).relative_to(root).as_posix()) if not Path(rel).is_absolute() else None
                 if child is not None and (child / "intent.yaml").is_file():
                     if _status(_li()._read_yaml(child / "intent.yaml")) not in DONE:
                         stack.append((child, depth + 1))

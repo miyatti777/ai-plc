@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """YamlViewer — AI-PLC が出す YAML を読みやすく見る閲覧専用のローカルサーバ。
 
-対象: AIPM の箱の registers 5ファイル（hypotheses・issues・wbs・roadmap・todo。新しい形は Sheets/ 直下、
+対象: AIPM の箱の registers（hypotheses・issues・wbs・roadmap・todo と、契約 v5 からの stakeholders、
+v7 からの questions、v8 からの mvps。古い箱の横に添えたものも読む。新しい形は Sheets/ 直下、
 古い形は Documents/aipm_project/registers/）と、Layer の intent・context・backlog。
 127.0.0.1 だけで listen し、GET 以外は受けない。何も書かない。
 画面から任意のパスは受け取らず、サーバが見つけた（または --path で渡された）一覧の番号だけを受ける。
@@ -37,8 +38,8 @@ STATIC_FILES = {
 DEFAULT_PORT = 8772
 REPO_ROOT = HERE.parents[1]
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
-REGISTER_FILES = ("hypotheses", "issues", "wbs", "roadmap", "todo")
-LIST_KEYS = {"hypotheses": "hypotheses", "issues": "issues", "wbs": "wbs", "roadmap": "roadmap", "todo": "todo"}
+REGISTER_FILES = ("hypotheses", "questions", "mvps", "issues", "wbs", "roadmap", "todo", "stakeholders")   # stakeholders: 契約 v5 から、questions: 契約 v7 からと横に添えた質問票、mvps: 契約 v8 からと横に添えた試作のシート（どれも同じ場所・同じ名前）
+LIST_KEYS = {"hypotheses": "hypotheses", "questions": "questions", "mvps": "mvps", "issues": "issues", "wbs": "wbs", "roadmap": "roadmap", "todo": "todo", "stakeholders": "stakeholders"}
 LAYER_FILES = ("intent", "context", "backlog")
 PRUNE_DIRS = frozenset({"documents", "context", "agents", "node_modules", "__pycache__", "sheets", "sublayers_bak"})
 MONTH_DIR = re.compile(r"^\d{6}$")
@@ -249,6 +250,83 @@ def _rows(data: Any, key: str) -> tuple[list[dict], Optional[str]]:
     return [r for r in rows if isinstance(r, dict)], (f"{bad} 行が mapping ではないので飛ばしました" if bad else None)
 
 
+MAX_CONTRACT_BYTES = 65536   # 契約の記録（format_contract.yaml）を読む大きさの上限
+
+
+def _filled(v: Any) -> bool:
+    return isinstance(v, str) and bool(v.strip())
+
+
+def question_decided(row: dict) -> bool:
+    """本人が確定した行: owner_reason があり、keep が keep か drop（aipm-guided の questions.decided と同じ決まり）。"""
+    return _filled(row.get("owner_reason")) and row.get("keep") in ("keep", "drop")
+
+
+def question_coverage(hyp_rows: list, q_rows: list, uncovered: Any) -> dict:
+    """質問票と仮説の照合（aipm-guided の questions.coverage と同じ決まりを、
+    このプログラムの中で別に持つ。食い違いは、両方のテストに置いた同じ見本と期待値で見つける）。
+    外した質問（keep: drop）は聞く質問に数えない。判定が済んだ仮説（supported・not_supported）は質問が無くても挙げない。
+    hypotheses_skipped だけ形が違う: あちらは番号の一覧、こちらは画面に理由を出すので {hypothesis_id, note} の一覧。"""
+    rows = [r for r in q_rows if isinstance(r, dict) and isinstance(r.get("id"), str)]
+    live = [r for r in rows if r.get("keep") != "drop"]
+    ids = lambda r: [h for h in r["hypothesis_ids"] if isinstance(h, str)] if isinstance(r.get("hypothesis_ids"), list) else []
+    asked: dict[str, list[str]] = {}
+    for r in live:
+        for h in ids(r):
+            asked.setdefault(h, []).append(r["id"])
+    skipped = [u for u in (uncovered if isinstance(uncovered, list) else []) if isinstance(u, dict) and isinstance(u.get("hypothesis_id"), str)]
+    skipped_ids = [u["hypothesis_id"] for u in skipped]
+    hyps = [h for h in hyp_rows if isinstance(h, dict) and isinstance(h.get("id"), str)]
+    return {
+        "unlinked_questions": [r["id"] for r in live if not ids(r)],
+        "hypotheses_without_question": [h["id"] for h in hyps if h["id"] not in asked and h["id"] not in skipped_ids
+                                        and h.get("status") not in ("supported", "not_supported")],
+        "hypotheses_skipped": [{"hypothesis_id": u["hypothesis_id"], "note": u.get("note") if isinstance(u.get("note"), str) else None} for u in skipped],
+        "conflicts": [{"hypothesis_id": h, "questions": asked[h]} for h in skipped_ids if h in asked],
+        "undecided_questions": [r["id"] for r in rows if not question_decided(r)],
+        "questions_by_hypothesis": {h["id"]: asked.get(h["id"], []) for h in hyps},
+    }
+
+
+def mvp_coverage(hyp_rows: list, m_rows: list, untested: Any, notes: Any, question: Optional[dict], question_state: str) -> dict:
+    """試作・仮説・質問票の照合（aipm-guided の mvps.coverage と同じ決まりを、
+    このプログラムの中で別に持つ。食い違いは、両方のテストに置いた同じ見本と期待値で見つける）。
+    やめた試作（status: dropped）は試す試作に数えない。判定が済んだ仮説（supported・not_supported）は、試作が無くても挙げない
+    （食い違いと仮説ごとの対応には入れる）。question: 質問票の照合（question_coverage の結果）。
+    question_state: ok（読めた）・none（質問票が無い。質問は0件）・unreadable（あるのに読めない。質問も「質問を置かない」も0件）。
+    あちらと形が違うのは untested（画面に理由を出すので {hypothesis_id, note} の一覧）と、画面用に添える notes。"""
+    rows = [r for r in m_rows if isinstance(r, dict) and isinstance(r.get("id"), str)]
+    live = [r for r in rows if r.get("status") != "dropped"]
+    ids = lambda r: list(dict.fromkeys(h for h in r["hypothesis_ids"] if isinstance(h, str))) if isinstance(r.get("hypothesis_ids"), list) else []
+    tested: dict[str, list[str]] = {}
+    for r in live:
+        for h in ids(r):
+            tested.setdefault(h, []).append(r["id"])
+    unt = [u for u in (untested if isinstance(untested, list) else []) if isinstance(u, dict) and isinstance(u.get("hypothesis_id"), str)]
+    unt_ids = list(dict.fromkeys(u["hypothesis_id"] for u in unt))
+    hyps = [h for h in hyp_rows if isinstance(h, dict) and isinstance(h.get("id"), str)]
+    q = question if question_state == "ok" and isinstance(question, dict) else {}
+    asked = q.get("questions_by_hypothesis") or {}
+    not_asked = {u["hypothesis_id"] for u in q.get("hypotheses_skipped") or []}
+    open_ = [h["id"] for h in hyps if h.get("status") not in ("supported", "not_supported")]
+    bare = [h for h in open_ if h not in tested and not asked.get(h)]
+    decided = [h for h in bare if h in unt_ids and (question_state == "none" or (question_state == "ok" and h in not_asked))]
+    text = lambda v: v if isinstance(v, str) else None
+    return {
+        "unlinked_mvps": [r["id"] for r in live if not ids(r)],
+        "hypotheses_without_mvp": [h for h in open_ if h not in tested and h not in unt_ids],
+        "hypotheses_unchecked": [h for h in bare if h not in decided],
+        "hypotheses_decided_unchecked": decided,
+        "conflicts": [{"hypothesis_id": h, "mvps": tested[h]} for h in unt_ids if h in tested],
+        "by_hypothesis": {h["id"]: {"mvps": tested.get(h["id"], []), "questions": asked.get(h["id"], []), "untested": h["id"] in unt_ids} for h in hyps},
+        "hypotheses_per_mvp": {r["id"]: len(ids(r)) for r in live},
+        "question_sheet": question_state,
+        "untested": [{"hypothesis_id": u["hypothesis_id"], "note": text(u.get("note"))} for u in unt],
+        "notes": {u["hypothesis_id"]: {k: text(u.get(k)) for k in ("shows", "not_shows", "note") if text(u.get(k))}
+                  for u in (notes if isinstance(notes, list) else []) if isinstance(u, dict) and isinstance(u.get("hypothesis_id"), str)},
+    }
+
+
 class Source:
     """1つの置き場（箱と、あればその Layer。どちらでもないファイルは「一般の YAML」として1ファイルだけ）。"""
 
@@ -288,6 +366,37 @@ class Source:
         if self.layer is not None:
             for f in LAYER_FILES:
                 self._files[f] = YamlFile(self.layer / f"{f}.yaml", self.layer)
+
+    def _question_for_mvps(self, q: Optional[dict], q_raw: Any, hyp_rows: list) -> tuple[str, Optional[dict]]:
+        """試作の照合に使う、質問票の状態と照合（aipm-guided の mvps.question_sheet・box_question_sheet と同じ決まり）。
+        ok: ファイルを読めて、最上位が mapping で questions が一覧（mapping でない行が混じっていても読めたと数える。質問票のタブの
+        エラーの有無では決めない）。unreadable: あるのに読めない・形が違う・空、または、あるはずなのにファイルが無い
+        （横に添えた記録 questions_sheet.yaml がある・箱の契約が v7 以降）。none: この箱に質問票が無い。
+        限界: 契約の記録も横に添えた記録も読めない置き場では、消えた質問票を「無い」と数える。"""
+        if q is not None and q["exists"]:
+            if isinstance(q_raw, dict) and isinstance(q_raw.get("questions"), list):
+                return "ok", question_coverage(hyp_rows, [r for r in q_raw["questions"] if isinstance(r, dict)], q_raw.get("uncovered_hypotheses"))
+            return "unreadable", None
+        if self._question_sheet_expected():
+            return "unreadable", None
+        return "none", None
+
+    def _question_sheet_expected(self) -> bool:
+        """質問票のファイルが無い箱で、本当は質問票を持つはずかどうか（分かる範囲で）。"""
+        reg = self.registers
+        if reg is None:
+            return False
+        try:
+            if (reg / "questions_sheet.yaml").is_file():   # 横に添えたときの記録
+                return True
+            for fc in (reg / "format_contract.yaml", reg.parent / "format_contract.yaml"):   # sheets_v1 は Sheets/ の中、それより前の形は一覧のフォルダの親
+                if fc.is_file() and fc.stat().st_size <= MAX_CONTRACT_BYTES:
+                    d = yaml.safe_load(fc.read_text(encoding="utf-8"))
+                    v = d.get("registers_contract_version") if isinstance(d, dict) else None
+                    return type(v) is int and v >= 7   # 質問票は契約 v7 から
+        except (OSError, UnicodeDecodeError, yaml.YAMLError):
+            return False
+        return False
 
     def _rel(self, p: Optional[Path]) -> Optional[str]:
         if p is None:
@@ -333,6 +442,7 @@ class Source:
     def state(self) -> dict:
         out = self.head()
         files: dict[str, dict] = {}
+        q_raw: Any = None
         for name, yf in self._files.items():
             r = yf.read()
             entry = {"exists": r["exists"], "error": r["error"], "mtime": r["mtime"]}
@@ -342,11 +452,27 @@ class Source:
                     entry["error"] = shape
                 if name == "issues" and isinstance(r["data"], dict):
                     entry["charter"] = r["data"].get("charter")
+                if name == "questions":
+                    q_raw = r["data"]   # 試作の照合が、質問票を aipm-guided と同じ決まりで読むために使う
+                if name == "questions" and isinstance(r["data"], dict):
+                    entry["uncovered"] = r["data"].get("uncovered_hypotheses")   # 本人が「質問を置かない」と決めた仮説（照合で使う）
+                if name == "mvps" and isinstance(r["data"], dict):
+                    entry["untested"] = r["data"].get("untested_hypotheses")   # 本人が「試作では試さない」と決めた仮説（照合で使う）
+                    entry["hypothesis_notes"] = r["data"].get("hypothesis_notes")   # 仮説の側から見た、試作で分かること・分からないこと
             elif name == "plain":
                 entry["data"] = r["data"]  # スカラーもそのまま
             else:
                 entry["data"] = r["data"] if isinstance(r["data"], (dict, list)) else None
             files[name] = entry
+        q = files.get("questions")
+        if q is not None and q["exists"] and not q["error"]:   # 質問票のある箱だけ、照合の結果を添える（無い箱の返却は今までと同じ）。読めない・形の違う質問票では添えない（行が空に見えて、全部の仮説が「質問なし」と出るのを防ぐ）
+            hyp = files.get("hypotheses") or {}
+            q["coverage"] = question_coverage(hyp.get("rows") or [], q.get("rows") or [], q.get("uncovered"))
+        m = files.get("mvps")
+        if m is not None and m["exists"] and not m["error"]:   # 試作のシートのある箱だけ、照合の結果を添える（無い箱の返却は今までと同じ）。読めない・形の違うシートでは添えない
+            hyp = files.get("hypotheses") or {}
+            q_state, q_cov = self._question_for_mvps(q, q_raw, hyp.get("rows") or [])
+            m["coverage"] = mvp_coverage(hyp.get("rows") or [], m.get("rows") or [], m.get("untested"), m.get("hypothesis_notes"), q_cov, q_state)
         out["files"] = files
         out["generated_at"] = _iso(time.time_ns())
         return out

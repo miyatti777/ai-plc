@@ -3,9 +3,11 @@
 
     python3 .claude/skills/ppm-audit/close_candidates.py list [--limit 5] [--all] [--json]
     python3 .claude/skills/ppm-audit/close_candidates.py show --layer <Layer>
-    python3 .claude/skills/ppm-audit/close_candidates.py keep --layer <Layer> --quote "<本人の言葉>" [--yes]
-    python3 .claude/skills/ppm-audit/close_candidates.py cancel --layer <Layer> --reason "<理由>" --quote "<本人の言葉>" [--yes]
-    python3 .claude/skills/ppm-audit/close_candidates.py complete --layer <Layer> --check <確認の記録.yaml> --quote "<本人の言葉>" [--yes]
+    python3 .claude/skills/ppm-audit/close_candidates.py keep --layer <Layer> --quote - [--yes]
+    python3 .claude/skills/ppm-audit/close_candidates.py cancel --layer <Layer> --reason "<理由>" --quote - [--yes]
+    python3 .claude/skills/ppm-audit/close_candidates.py complete --layer <Layer> --check <確認の記録.yaml> --quote - [--yes]
+
+本人の言葉は `--quote -` と書いて標準入力（<<'QUOTE_END'）で渡す。引数に書くと、言葉の中の記号をシェルが動かすことがある。
 
 候補の決まりは隣の tidy_candidates.py（Registry ビューアと共通）。30日以上更新が無い案件と、タスクが全部終わって
 7日たっても閉じていない案件を出す。書くのは --yes を付けたときだけ。1回に1件で、まとめて閉じる操作は無い。
@@ -210,7 +212,7 @@ def row(env: Env, c: dict, t: dict, listed: set[str]) -> dict:
     done = [d for d in (a.to_date(x) for _, _, x in layer.tasks) if d]
     return {"scope_id": c["scope_id"], "layer": c["layer_path"].rstrip("/"), "all_done": t["all_done"],
             "name": one_line(layer.intent.get("display_name") or layer.intent.get("scope_name") or c["scope_id"]),
-            "recurring": t["recurring"], "goal": one_line(a.goal_text(layer.intent), 90), "days": t["days"], "last": c["last_touched"],
+            "recurring": t["recurring"], "goal": one_line(a.goal_text(layer.intent)), "days": t["days"], "last": c["last_touched"],
             "last_done": max(done).isoformat() if done else None,
             "tasks": t["total"], "open": [one_line(x.get("name") or x.get("id")) for x in open_tasks],
             "in_progress": c["layer_path"].rstrip("/") in listed, "open_children": env.open_children(c)}
@@ -250,7 +252,7 @@ def show_rows(items: list[dict], total: int) -> None:
     print(f"片づける候補 {total}件" + (f"のうち {len(items)}件" if len(items) < total else f"（タスクが全部終わった案件 {done}件）") + "\n")
     for n, r in enumerate(items, 1):
         print(f"{n}. {r['name']}（{r['scope_id']}）")
-        print(f"   - 目的: {r['goal'] or '書かれていない'}")
+        print(f"   - 目的: {one_line(r['goal'], 90) or '書かれていない'}")
         print(f"   - 理由: {why(r)}")
         if r["open"]:
             print(f"   - 残り: {'／'.join(r['open'][:3])}" + (f" ほか{len(r['open']) - 3}件" if len(r["open"]) > 3 else ""))
@@ -317,7 +319,7 @@ def append_log(text: str, key: str, entry: dict) -> str:
         lines, end, indent = lines + [f"{key}:{cr}"], len(lines) + 1, ""
     else:
         if not old.get(key):
-            lines[at] = re.sub(rf"^({key}\s*:)[ \t]*(?:\[\s*\]|null|~)?(?=\s|$)", r"\1", lines[at])  # 行末のコメントは残す
+            lines[at] = re.sub(rf"^({key}\s*:)[ \t]*(?:\[\s*\]|\{{\s*\}}|null|Null|NULL|~)?(?=\s|$)", r"\1", lines[at])  # 行末のコメントは残す
         end = at + 1
         while end < len(lines) and (not lines[end].strip() or lines[end][0] in " -#"):
             end += 1
@@ -378,7 +380,7 @@ def cancel(env: Env, args) -> str:
         raise Hold("中止の理由（--reason）が空")
     now = datetime.now().astimezone()
     decision = {"reason": reason, "decided_at": now.isoformat(timespec="seconds"), "approved_by": args.approved_by,
-                "approval_ref": f"会話での本人の回答（{now:%Y-%m-%d %H:%M}）「{quote}」", "retained_artifacts": ["."]}
+                "approval_ref": f"{args.where}での本人の回答（{now:%Y-%m-%d %H:%M}）「{quote}」", "retained_artifacts": ["."]}
     path = folder / "Documents" / "project-cancellation-decision.yaml"
     if path.exists():
         raise Hold("中止の判断の記録がもうある。plc-lifecycle の手順で中身を確かめて進める")
@@ -416,7 +418,11 @@ def cancel(env: Env, args) -> str:
 def check_record(folder: Path, criteria: list[str], path: Path) -> None:
     if not path.resolve().is_relative_to((folder / "Documents").resolve()):
         raise Hold("確認の記録は、案件の Documents/ の中に置く（後から確かめられるように）")
-    record = yaml.safe_load(path.read_text(encoding="utf-8"))
+    check_items(folder, criteria, yaml.safe_load(path.read_text(encoding="utf-8")), path)
+
+
+def check_items(folder: Path, criteria: list[str], record, path: Path | None = None) -> None:
+    """確認の記録の中身を確かめる（apply_decisions.py は、案件に記録を書く前にも使う）"""
     items = record.get("criteria") if isinstance(record, dict) else None
     if not isinstance(items, list) or not all(isinstance(x, dict) for x in items):
         raise Hold("確認の記録に criteria の一覧が無い")
@@ -429,7 +435,7 @@ def check_record(folder: Path, criteria: list[str], path: Path) -> None:
         target = (folder / ev).resolve()
         if not ev or not target.is_relative_to(folder.resolve()) or not target.is_file():
             raise Hold(f"成功条件 {n} の証拠のファイルが、案件のフォルダの中に無い（{ev or '空'}）")
-        if target.name in MANAGED or target == path.resolve():
+        if target.name in MANAGED or (path and target == path.resolve()):
             raise Hold(f"成功条件 {n} の証拠が管理のファイルか確認の記録そのもの（{ev}）。成果物を示す")
 
 
@@ -514,15 +520,18 @@ def main(argv: list[str] | None = None) -> int:
         p = sub.add_parser(name, parents=[common])
         p.add_argument("--layer", required=True)
         if name != "show":
-            p.add_argument("--quote", required=True, help="本人の言葉")
+            p.add_argument("--quote", required=True, help="本人の言葉。- なら標準入力から読む")
             p.add_argument("--yes", action="store_true", help="書く（無ければ予定だけ）")
         if name == "cancel":
             p.add_argument("--reason", required=True)
             p.add_argument("--approved-by", default="本人")
+            p.add_argument("--where", default="会話", help="本人が答えた場所（中止の記録に残す）")
         if name == "complete":
             p.add_argument("--check", required=True, help="成功条件の確認の記録（案件の Documents/ の中の YAML。リポジトリから見たパスか絶対パス）")
             p.add_argument("--state-dir", default=None, help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
+    if getattr(args, "quote", None) == "-":
+        args.quote = sys.stdin.read()
     try:
         root = load("ppm_files", HERE.parent / "ppm" / "ppm_files.py").find_root(args.root)
         env = Env(root, Path(args.db) if args.db else None,

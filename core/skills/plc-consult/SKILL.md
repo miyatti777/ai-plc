@@ -17,6 +17,8 @@ description: AI-PLCの進行中に、ユーザーの「ここをこうしたい�
 
 AI 発の1行ヒント（RUL_plc_adaptive §5）とは逆向きの、ユーザーから持ち込む入口。
 
+**本人専用情報:** RUL_plc_system §22 の発動条件に当たるときだけ [personal-knowledge.md](../ai-plc/references/personal-knowledge.md) に従って読む。読み取り専用なので、ここからは書かない。
+
 ## 使い方
 
 | 呼び方 | 動作 |
@@ -44,6 +46,7 @@ AI 発の1行ヒント（RUL_plc_adaptive §5）とは逆向きの、ユーザ�
 - `intent.yaml`: goal.description・goal.success_criteria・status・workflow_depth・mode・construction_mode（Re-Inception で足すタスクが RUL_plc_adaptive §6 の条件に当たり、`/03-construction` の注記が要るか）（`pipeline_variant` は読まない。`jev` でも本体版 — RUL_plc_adaptive §5 ルール6）
 - `backlog.yaml`: 各タスクの id・name・status・dependencies・output（description は関係するタスクだけ）とトップレベルの `construction`
 - アイデアが特定の成果物に触れているときだけ、その成果物を読む
+- **LocalLLM限定の案件:** intent の `classification.content_handling` が `local-only`（親の案件も見る）なら、資料と成果物の中身を読まず、intent・backlog の状態と記録だけで判定する
 
 ### 3. 判定する（3ステップ）
 
@@ -80,7 +83,7 @@ AI 発の1行ヒント（RUL_plc_adaptive §5）とは逆向きの、ユーザ�
 | Re-Inception | `/02-inception`（Layer パス＋`Re-Inception: <差分の要点>`）。Re-Inception で backlog の `construction` が required になる（足したタスクが RUL_plc_adaptive §6 の条件に当たる）ときだけ、そのタスクに `/03-construction` を通すことを1行添える |
 | 今のタスク内で修正 | `/04-operation`（Layer パス＋Task ID＋修正内容） |
 
-- `pipeline_variant: jev` の Layer も本体版（`/01-collection` 〜 `/04-operation`）を出す（実験版 ai-plc-jev は凍結中。既存 Layer は書き換えずに本体版とみなす — RUL_plc_adaptive §5 ルール6）
+- `pipeline_variant: jev` の Layer も本体版（`/01-collection` 〜 `/04-operation`）を出す（core のコマンドは本体版を出す。Jev 監視を使うなら、実験版を `--with-jev` で入れたときに `/0N-*-jev` を本人が自分で打つ。既存 Layer は書き換えずに本体版とみなす — RUL_plc_adaptive §5 ルール6）
 - **Layer 自体が completed のとき:** 判定の手順は同じ（ステップ1〜3）。タスクは全部 completed なので、ステップ2に来たものは Re-Inception になる。Re-Inception・Re-Collection のときは「Layer と Registry を active に戻す作業が入る」と1行添える
 
 **境目の決め方（実測で補足）**

@@ -2,6 +2,7 @@
 """AI が人に出した質問を、TODO の一覧の待ちの節（既定「待ち／要確認」）へ1行入れ、答えが届いたら消す。
 
     python3 .claude/skills/ppm-todo/waiting_question.py add --layer <Layer のパス> "差分の案を承認するか"
+    python3 .claude/skills/ppm-todo/waiting_question.py add --layer <Layer のパス> "どちらの案で進めるか" --point "2案の違いは…" --caution "A は戻せない" --doc <資料の .md>
     python3 .claude/skills/ppm-todo/waiting_question.py add --name "机の買い替え" "どちらの机にするか"   # 案件の無い会話
     python3 .claude/skills/ppm-todo/waiting_question.py done <key>                # add が返した key の行を消す
     python3 .claude/skills/ppm-todo/waiting_question.py done --layer <Layer のパス>  # key が分からないとき（その案件の質問が1行だけなら消す）
@@ -18,6 +19,17 @@ TODO の一覧の場所と節の名前は、ほかの日次の入口と同じ設
 - 足すのは待ちの節の1行、消すのはこの道具の形の行だけ（下にメモが書き足されていれば消さずに止まる）。ほかの行は1文字も変えない
 - 同時に書かれても行を失わないよう、todo_waiting.py と同じロックの中で読み直して書く。ロックを使わない書き手
   （エディタなど）が間に書いたときは、読み直してやり直す
+- --point（要点）・--caution（注意点。何回でも）・--doc（読む資料。何回でも）は一覧に書かず、「決めること」の画面
+  （.claude/db/decision_inbox/）で、この会話が次に出す質問に付ける。画面を入れていない環境では何もしない
+
+知らせる（任意。既定は切）: .ai-plc/config.yaml のいちばん上の段に書いたときだけ動く
+    waiting_question:
+      notify: true
+- 新しく足したときだけ、2行目に「通知に使う文: …」を出し、Mac なら通知センターにも1件出す（この道具は、どこへも送らない）。
+  スマホなど外へ送る通知には、2行目の文をそのまま使う。環境変数 AIPLC_NOTIFY=0 の間は、通知センターには出さない
+- 案件の名前を出すのは、state_reader で題名を出してよいと決めた案件だけ（判定は ppm_state.py と同じ。説明は
+  ppm/README_ppm_state.md）。ほかの案件・案件の無い会話・判定できないときは、名前の無い文にする
+- 知らせに失敗しても、足した行は残る
 
 終了コード: 0＝できた（入れる一覧が無いときを含む）／1＝消す行が見つからない・1つに決まらない／2＝書かずに止まった
 """
@@ -25,6 +37,9 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import os
+import shutil
+import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -33,6 +48,8 @@ sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 MAX_TEXT = 100
 TRIES = 20
+PLAIN = "答えを待っています"
+NOTIFY_SCRIPT = "on run argv\ndisplay notification (item 2 of argv) with title (item 1 of argv)\nend run"
 
 
 def _todo_waiting():
@@ -170,6 +187,71 @@ def done(todo: Path, root: Path, cfg: dict, key: str | None, scope: str | None) 
     return update(todo, root, change)
 
 
+def leave_note(root: Path, data: dict | None) -> bool:
+    """「決めること」の画面のために、この会話が次に出す質問の補足を残す（None なら消す）。残せなくても質問は止めない"""
+    session = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    path = Path(root) / ".claude" / "db" / "decision_inbox" / "inbox.py"
+    try:
+        if not session or not path.is_file():
+            return False
+        spec = importlib.util.spec_from_file_location("aiplc_decision_inbox", path)
+        inbox = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(inbox)
+        return bool(inbox.clear_note(session) if data is None else inbox.note(session, data))
+    except Exception:  # noqa: BLE001 — 画面の都合で質問を止めない
+        return False
+
+
+def notify_on(root: Path) -> bool:
+    """設定（waiting_question.notify）で知らせると決めているか。読めなければ知らせない"""
+    try:
+        import yaml
+        data = yaml.safe_load((Path(root) / ".ai-plc" / "config.yaml").read_text(encoding="utf-8"))
+        return data["waiting_question"]["notify"] is True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def public_name(layer: str | None, here: Path, root: Path, cfg: dict, todo: Path) -> str | None:
+    """知らせに出してよい案件の名前。出してよいと確かめられなければ None（判定に失敗したときも None）"""
+    if not layer:
+        return None
+    try:
+        ps = tw.load_sibling("ppm", "ppm_state.py", "ppm_state")
+        text = tw._read(todo)
+        cases = ps.Cases(tw.ppm_files().parse_todo(text, cfg), text, Path(root).resolve(), None, False)
+        folder = (Path(here) / layer).resolve()
+        # 判定はこのリポジトリの案件のファイルで行う。別の場所（ほかの worktree など）の写しなら、親を確かめられないので出さない
+        intent = cases.read_folder(folder) if folder.is_relative_to(cases.root) else {}
+        if not cases.show(str(intent.get("scope_id") or "").strip()):
+            return None
+        return ps.clean(str(intent.get("display_name") or intent.get("scope_name") or "")) or None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def notify(label: str) -> bool:
+    """Mac の通知センターに1件出す。出せない環境・失敗は黙って False（行はもう書いてある）"""
+    if os.environ.get("AIPLC_NOTIFY", "1") == "0" or sys.platform != "darwin" or not shutil.which("osascript"):
+        return False
+    try:
+        return subprocess.run(["osascript", "-e", NOTIFY_SCRIPT, "答えを待っている質問が増えました", label],
+                              capture_output=True, timeout=5).returncode == 0
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def asked(args, here: Path) -> tuple[str, str, str | None]:
+    """add の引数から (質問の要点, 案件か話の名前, 案件の ID)"""
+    text = one_line(args.text, "質問の要点")
+    return (text, *(case_label(args.layer, here) if args.layer else (one_line(args.name, "名前"), None)))
+
+
+def note_of(args, text: str, name: str, scope: str | None, key: str | None) -> dict:
+    return {"title": text, "case": name, "scope": scope, "todo_key": key,
+            "summary": args.point, "cautions": args.caution, "docs": args.doc}
+
+
 def show(rows: list[dict]) -> None:
     for q in rows:
         print(f"{q['key']}  {q['body']}")
@@ -185,6 +267,9 @@ def main(argv: list[str] | None = None) -> int:
     who.add_argument("--layer", help="案件のフォルダ（リポジトリから見たパスか絶対パス）")
     who.add_argument("--name", help="案件の無い会話のとき、何の話かの名前")
     a.add_argument("text", help="質問の要点")
+    a.add_argument("--point", help="判断に要る要点（「決めること」の画面だけに出す）")
+    a.add_argument("--caution", action="append", default=[], help="注意点（画面だけに出す。何回でも）")
+    a.add_argument("--doc", action="append", default=[], help="読む資料の Markdown（リポジトリから見たパス。何回でも）")
     d = sub.add_parser("done", parents=[common], help="答えが届いた質問の行を消す")
     which = d.add_mutually_exclusive_group(required=True)
     which.add_argument("key", nargs="?")
@@ -196,6 +281,8 @@ def main(argv: list[str] | None = None) -> int:
         here = pf.find_root(args.root)
         root, cfg = pf.context(tw.shared_root(here) if args.root is None else here)
         todo = pf.todo_path(root, cfg)
+        if args.cmd == "done":
+            leave_note(root, None)
         if not cfg["todo"]["waiting_section"]:
             raise NoList("待ちの節を使わない設定になっている")
         if not todo.exists():
@@ -207,15 +294,24 @@ def main(argv: list[str] | None = None) -> int:
                 print("答えを待っている質問は無い")
             return 0
         if args.cmd == "add":
-            text = one_line(args.text, "質問の要点")
-            name, scope = case_label(args.layer, here) if args.layer else (one_line(args.name, "名前"), None)
+            text, name, scope = asked(args, here)
             body = make_body(name, scope, text, datetime.now())
             wrote, key = add(todo, root, cfg, body)
             print(f"{key}  {body}" + ("" if wrote else "  ※同じ行がもうある"))
+            leave_note(root, note_of(args, text, name, scope, key))
+            if wrote and notify_on(root):
+                shown = public_name(args.layer, here, root, cfg, todo)
+                print(f"通知に使う文: {PLAIN}" + (f"：{shown}" if shown else ""))
+                notify(shown or "どの案件かは、一覧で確認してください")
             return 0
         scope = case_label(args.layer, here)[1] if args.layer else None
         wrote, hit = done(todo, root, cfg, args.key, scope)
     except NoList as exc:
+        if args.cmd == "add":  # 一覧を使わない環境でも、画面の補足は残す
+            try:
+                leave_note(root, note_of(args, *asked(args, here), None))
+            except tw.ApplyError:
+                pass
         print({"list": "答えを待っている質問は無い", "done": "消す行は無い",
                "add": "一覧には入れていない。質問はそのまま出す"}[args.cmd] + f"（{exc}）")
         return 0

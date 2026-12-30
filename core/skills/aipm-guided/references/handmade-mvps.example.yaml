@@ -1,0 +1,15 @@
+# 手で作った「試作と仮説の対応表」の見本（架空: 社内イベントの名札づくり）。package.py add-mvps の --input が受ける形
+# 仮説の番号（H1 など）は、取り込む箱の仮説のシートにあるものを書く
+version: 1
+updated: 2026-01-15
+mvps:                        # 試作を1行ずつ。state の言葉は status_map で語彙に直す
+  - {id: MV1, name: 紙の名札の見本, state: できた}
+  - {id: MV2, name: 名札の申込票, state: これから}
+map:                         # 仮説ごとに、どの試作で試し、何が分かる・分からないか
+  - hypothesis: H1
+    short: 名札があると話しかけやすい   # 取り込まない（結果に出るだけ）
+    tests: [MV1, MV2]
+    shows: 見本を付けた日に声をかけられた回数
+    not_shows: 大人数のときも同じか
+not_mapped:                  # 試作では試さないと決めた仮説と、その理由
+  - {hypothesis: H2, note: 費用は見積で確かめる}

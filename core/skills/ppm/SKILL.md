@@ -19,6 +19,7 @@ description: ポートフォリオ層の入口。依頼の目的から、日次�
 | 依頼の例・目的 | 行き先 | 選んだ後 |
 | --- | --- | --- |
 | 「いまどうなってる？」「今日の残りは？」 | [/ppm-status](../ppm-status/SKILL.md) | TODO の一覧の進行中と今日の WillDo を見る。読むだけ |
+| 「今日2時間ある。何やる？」「A と B どっちが先？」 | [/ppm-consult](../ppm-consult/SKILL.md) | 今やるべき1〜3件と理由・開始文。読むだけ |
 | 「明日の計画を作って」 | [/ppm-plan](../ppm-plan/SKILL.md) | 翌日の WillDo の案を出し、本人の確認の後に保存 |
 | 「差し込みを記録して」「これ今日やるべき？」 | [/ppm-capture](../ppm-capture/SKILL.md) | 今日やるか、翌日以降に回すかを分けて記録 |
 | 「終わった分を反映して」 | [/ppm-update](../ppm-update/SKILL.md) | WillDo の既存の行に済みの印を付ける。本人の報告と確かめた事実を分ける |
@@ -32,10 +33,13 @@ description: ポートフォリオ層の入口。依頼の目的から、日次�
 | 「止まっている案件を片づけて」 | [/ppm-audit](../ppm-audit/SKILL.md) | 1件ずつ「続ける・中止・完了」を選んで反映（実験版 `--with-jev` が要る） |
 | 「案件の一覧を見せて」「Registry に登録して」 | [/ppm-registry](../ppm-registry/SKILL.md) | Registry を見る・足す |
 | 「複数の案件をまとめて週次で見て」 | [/ppm-pmo](../ppm-pmo/SKILL.md) | 案件をまたぐ状況・依存・資源をまとめる |
+| 「業務プロジェクトの状況を更新して」 | [/ppm-business](../ppm-business/SKILL.md) | 業務プロジェクトごとの状況の文書を書く（Registry の業務プロジェクトの表が要る） |
+| 「仕事の全体像を更新して」 | [/ppm-portfolio](../ppm-portfolio/SKILL.md) | 新しい版の下書きを作る（置き場の設定が要る） |
+| 「下書きを正本に反映して」「この決めごとを残して」 | [/ppm-apply](../ppm-apply/SKILL.md) | 本人が採用した下書きだけを正本に入れる |
 | 「この案件を新しく始める」 | [/01-collection](../ai-plc/01-collection/SKILL.md) | 先に /ppm-collection で同じ目的の既存の案件を照らす。あれば下の再開へ |
 | 「この案件を続ける」「Layer を再開して」 | 下の「案件の再開」 | 同じ Layer の続き。状態から Stage と次のタスクを決める |
 
-- 表の `/名前` は Claude Code での呼び方。コマンドのファイル（`.claude/commands/<名前>.md`）が無いもの（/ppm-inflight・/ppm-someday・/ppm-audit・/ppm-registry・/ppm-pmo）は、同じ名前のスキルとして呼ぶ。Codex は `$<名前>`
+- 表の `/名前` は Claude Code での呼び方。コマンドのファイル（`.claude/commands/<名前>.md`）が無いもの（/ppm-inflight・/ppm-someday・/ppm-audit・/ppm-registry・/ppm-pmo・/ppm-business・/ppm-portfolio）は、同じ名前のスキルとして呼ぶ。Codex は `$<名前>`
 - 「状況を見る」だけの依頼では、外の収集・一覧の書き換え・案件の開始をつなげない
 - 「TODO を見直して、その案件を再開」のような依頼は順に扱い、一覧の反映の承認と案件の実行の指示を混ぜない
 - 解釈によって書き込みや収集の範囲が変わるときだけ目的を聞く。読むだけで確かめられる所は先に確かめる
@@ -53,7 +57,7 @@ description: ポートフォリオ層の入口。依頼の目的から、日次�
 ### 案件の再開
 
 1. Layer が指定されていればそれを使う。無ければ TODO の一覧の進行中の行の `<!-- layer: … -->` の注記と目的を照らす。見つからなければ /ppm-collection で Registry と各 Layer の intent・context を照らす（読むだけ）。名前が似ているだけでまとめない。候補が複数なら本人に選んでもらう。同じ目的の続きなのに新しい Layer を作らない
-2. その Layer の intent・context・backlog と、最後の Stage の報告を読む。読むだけの手がかりは `python3 .claude/skills/ppm/ppm_route.py resume --layer <Layer のパス>`（Layer の置き場として認めるのは `Flow/` と `.ai-plc/projects/` の下だけ。`Flow` 自体を別の場所へのリンクにしていてもよいが、Layer の中のファイルがリンクで Layer の外を指すものは断る）。道具が出す Stage は候補で、本人の確認待ちの Mob Checkpoint・guardrails・Backtrack を越える承認にはならない
+2. その Layer の intent・context・backlog と、最後の Stage の報告を読む。**LocalLLM限定の案件:** intent の `classification.content_handling` が `local-only`（親の案件も見る）なら、報告や成果物の中身は読まず、状態と記録だけを使う。読むだけの手がかりは `python3 .claude/skills/ppm/ppm_route.py resume --layer <Layer のパス>`（Layer の置き場として認めるのは `Flow/` と `.ai-plc/projects/` の下だけ。`Flow` 自体を別の場所へのリンクにしていてもよいが、Layer の中のファイルがリンクで Layer の外を指すものは断る）。道具が出す Stage は候補で、本人の確認待ちの Mob Checkpoint・guardrails・Backtrack を越える承認にはならない
 3. 道具の判定:
    - まず intent の status を見る:
      - `completed` → 完了済み。この Layer は再開しない。続きの仕事は新しい案件にする（`ppm_route.py new`）。食い違いがありそうなら `/ppm-audit` で点検する
@@ -78,7 +82,7 @@ description: ポートフォリオ層の入口。依頼の目的から、日次�
 - この入口と `ppm_route.py` は、保存・外の収集・同期をしない。一覧の反映は /ppm-todo の承認の手順、外の範囲は /ppm-scan の決まり、送信・git の操作は個別の依頼に従う
 
 ```bash
-python3 .claude/skills/ppm/ppm_route.py <行き先>                 # status・plan・capture・update・close・todo・inflight・collection・scan・someday・audit・registry・pmo
+python3 .claude/skills/ppm/ppm_route.py <行き先>                 # status・plan・capture・update・close・todo・inflight・collection・scan・someday・audit・registry・pmo・consult・apply・business・portfolio
 python3 .claude/skills/ppm/ppm_route.py new --goal "<Goal>"      # 新しい案件（先に同じ目的の案件を探す印つき）
 python3 .claude/skills/ppm/ppm_route.py resume --layer <Layer>   # 既存の Layer の続きを判定（--today YYYY-MM-DD で今日を替えられる）
 python3 .claude/skills/ppm/ppm_files.py paths                    # 置き場と雛形の場所（読むだけ）

@@ -6,17 +6,25 @@
   const BACKLOG_LIVE = "http://127.0.0.1:8770/";  // BacklogLive（図はあちら）
   const FILES = [
     { key: "hypotheses", label: "仮説", group: "box" },
+    { key: "questions", label: "質問票", group: "box" },
+    { key: "mvps", label: "試作", group: "box" },
     { key: "issues", label: "論点", group: "box" },
     { key: "wbs", label: "WBS", group: "box" },
     { key: "roadmap", label: "節目", group: "box" },
     { key: "todo", label: "ToDo", group: "box" },
+    { key: "stakeholders", label: "ステークホルダー", group: "box" },
     { key: "intent", label: "案件", group: "layer" },
     { key: "context", label: "Context", group: "layer" },
     { key: "backlog", label: "タスク", group: "layer" },
     { key: "plain", label: "YAML", group: "plain" },
   ];
-  const ID_FILE = [[/^H\d+$/, "hypotheses"], [/^I\d+$/, "issues"], [/^W\d+(\.\d+)*$/, "wbs"], [/^MS\d+$/, "roadmap"], [/^D\d+$/, "todo"], [/^T\d+$/, "backlog"]];
-  const ID_TOKEN = /(?<![\w/.@:-])(MS\d+|H\d+|I\d+|W\d+(?:\.\d+)*|D\d+|T\d+)(?![\w/-])/g;
+  // 質問票・試作のシートの無い箱では「質問」「試作」の列を出さない
+  function colsFor(key) {
+    if (key === "hypotheses") return COLS.hypotheses.filter((c) => (c.k !== "_questions" || coverageOf()) && (c.k !== "_mvps" || mvpCoverageOf()));
+    return COLS[key] || COLS.todo;
+  }
+  const ID_FILE = [[/^MV\d+$/, "mvps"], [/^H\d+$/, "hypotheses"], [/^I\d+$/, "issues"], [/^W\d+(\.\d+)*$/, "wbs"], [/^MS\d+$/, "roadmap"], [/^D\d+$/, "todo"], [/^T\d+$/, "backlog"]];
+  const ID_TOKEN = /(?<![\w/.@:-])(MV\d+|MS\d+|H\d+|I\d+|W\d+(?:\.\d+)*|D\d+|T\d+)(?![\w/-])/g;
   const UNKNOWN = new Set(["[unknown]", "undecided", "unknown", "", "null", "none", "tbd", "-"]);
   const LABEL = {
     id: "ID", claim: "主張", kind: "種類", status: "状態", priority: "優先", due: "期限", owner: "担当", method: "確かめ方",
@@ -28,12 +36,16 @@
     agreed_by: "合意した人", scope: "範囲", milestone: "節目", period: "時期", wbs_ids: "WBS", source_of_truth: "正本", expected_value: "期待する値",
     legacy_ref: "旧い参照", issue_id: "論点", date: "日付", event: "出来事", verdict: "判定", judged_by: "判定した人", evidence_ref: "証拠", from: "前", to: "後",
     change_conditions: "変える条件", exit_conditions: "終える条件",
+    role: "立場", organization: "所属", category: "区分", involvement: "関わり方", interest: "関心", influence: "影響", contact: "連絡の取り方", updated_on: "確認した日",
     name: "名前", description: "やること", type: "種類", dependencies: "依存", estimated_hours: "見積（時間）", command: "指示", origin: "出どころ",
     acceptance_criteria: "受け入れ条件", guardrails: "してはいけないこと", output: "成果物", result: "結果", executed_by: "実行した環境",
     completed_at: "完了日", scheduled_for: "実行時期", recurrence: "繰り返し", runs: "実行の記録", delegable: "委譲できる", wbs_id: "WBS",
     summary: "要約", url: "場所", scope_id: "ID", scope_name: "フォルダ名", display_name: "表示名", workflow_depth: "深度", workflow_depth_reason: "深度の理由",
     goal: "ゴール", success_criteria: "成功条件", mode: "モード", deadline: "期限", classification: "分類", affiliation: "所属", executor: "実行環境",
     membership: "業務所属", request_provenance: "原要求", original_request: "原文", via: "窓口", explicit_changes: "明示の変更", text: "本文",
+    where: "どこで・誰に", hypothesis_ids: "仮説", problems: "課題", candidate: "候補", why: "なぜ聞くか", changes: "答えで変わること", keep: "残すか",
+    owner_reason: "本人の理由", owner_decision: "本人の決定", decided_on: "決めた日",
+    order: "作る順番", shows: "分かること", not_shows: "分からないこと",
     generated_at: "作った日", context_documents: "Context 文書", inheritance_rules: "引き継ぎの決まり", sync_targets: "同期先", jev_monitor: "Jev 監視",
     decisions: "決めごと", construction: "Agent 定義", refactoring_log: "再計画の記録", focus_strategy: "分解の戦略", parent_scope: "親", sub_agent_scopes: "子",
   };
@@ -51,13 +63,221 @@
     verdict: { supported: "支持", not_supported: "反証", undetermined: "判定不能" },
     judged_by: { owner: "本人", decider: "判断者", ai_proxy: "AI の代理" },
   };
+  // タブごとの言い換え（表と下の詳細で同じ言葉にする）。ステークホルダーの status は「進行中」ではなく関わり
+  const TAB_WORD = {
+    stakeholders: {
+      status: { active: ["関わっている", "ok"], inactive: ["外れた", "muted"] },
+      category: { work: "仕事", private: "私生活" },
+      influence: { high: "大", medium: "中", low: "小" },
+    },
+    mvps: { status: { idea: ["案", "dim"], planned: ["作ると決めた", ""], building: ["作成中", "warn"], built: ["できた", "ok"], tested: ["試し終えた", "ok"], dropped: ["やめた", "muted"] } },
+  };
+  const TAB_LABEL = { stakeholders: { status: "関わり" }, questions: { text: "質問" }, mvps: { summary: "中身", hypothesis_ids: "試す仮説" } };
+  // --- 質問票。確定＝本人の理由があり、残すか外すかが決まっている行。それ以外は未確定（AI の案） ---
+  const KEEP_WORD = { keep: ["残す", "ok"], drop: ["外す", "muted"], undecided: ["未定", "dim"] };
+  const filled = (v) => typeof v === "string" && v.trim() !== "";
+  const qDecided = (r) => filled(r.owner_reason) && (r.keep === "keep" || r.keep === "drop");
+  function keepBadge(r) {
+    const w = typeof r.keep === "string" && Object.hasOwn(KEEP_WORD, r.keep) ? KEEP_WORD[r.keep] : null;
+    if (!w) return el("span", { class: "badge dim", text: r.keep == null ? "未記入" : String(r.keep) });
+    const draft = !qDecided(r) && r.keep !== "undecided";   // 理由の無い「残す」「外す」は案
+    return el("span", { class: "badge " + (draft ? "dim" : w[1]), text: w[0] + (draft ? "（案）" : "") });
+  }
+  // 番号のリンク（今その箱にある番号だけ。本文の中の Q4 などは四半期と区別できないので、番号の欄だけで使う）
+  function idLink(id) {
+    const s = String(id);
+    if (!Object.hasOwn(known, s)) return el("span", { class: "dim", title: "この箱に無い番号", text: s });
+    return el("a", { class: "ref", href: "#", onclick: (ev) => { ev.preventDefault(); ev.stopPropagation(); goTo(s); } }, s);
+  }
+  function hypClaim(id) {
+    const info = state.data && state.data.files.hypotheses;
+    const h = rowsOf("hypotheses", info).find((x) => String(x.id) === String(id));
+    return h && typeof h.claim === "string" ? h.claim : "";
+  }
+  // 質問の行の「仮説」: 番号（リンク）と、その仮説の主張。full は右の詳細（切らない）
+  function hypCell(r, full, none) {
+    none = none || "つながりなし";
+    const ids = Array.isArray(r.hypothesis_ids) ? r.hypothesis_ids.filter((x) => typeof x === "string") : [];
+    if (!ids.length && r.hypothesis_ids != null && !(Array.isArray(r.hypothesis_ids) && !r.hypothesis_ids.length))   // 一覧でない書き方（書き間違い）は、元の値も見せる
+      return el("span", {}, el("span", { class: "badge dim", text: none }), " ", el("span", { class: "dim", title: "番号の一覧（[H1, H2]）で書く", text: typeof r.hypothesis_ids === "string" ? r.hypothesis_ids : JSON.stringify(r.hypothesis_ids) }));
+    if (!ids.length) return el("span", { class: "badge dim", text: none });
+    const box = el("div", { class: "hyps" });
+    for (const id of ids) {
+      const c = hypClaim(id);
+      box.append(el("div", { class: "hyp" }, idLink(id), c ? el("span", { class: full ? "claim full" : "claim", title: c, text: c }) : null));
+    }
+    return box;
+  }
+  function coverageOf() { const q = state.data && state.data.files.questions; return q && q.coverage && typeof q.coverage === "object" ? q.coverage : null; }
+  // 仮説の行の「質問」: その仮説を聞く質問の番号。質問を置かないと決めた仮説は、その旨
+  function questionsCell(r) {
+    const cov = coverageOf(); if (!cov) return el("span", { class: "dim", text: "—" });
+    const ids = (cov.questions_by_hypothesis || {})[String(r.id)] || [];
+    const skip = (cov.hypotheses_skipped || []).find((u) => u.hypothesis_id === String(r.id));
+    const f = document.createDocumentFragment();
+    ids.forEach((id) => f.append(idLink(id), " "));
+    if (skip) f.append(el("span", { class: "badge muted", title: skip.note || "", text: "質問を置かない" }));
+    if (!ids.length && !skip) f.append(el("span", { class: "dim", text: "—" }));
+    return f;
+  }
+  const Q_FILTERS = [
+    { k: "all", h: "すべて", test: () => true },
+    { k: "keep", h: "残す", test: (r) => r.keep === "keep" && qDecided(r) },
+    { k: "keep_draft", h: "残す（案）", test: (r) => r.keep === "keep" && !qDecided(r) },
+    { k: "drop", h: "外す", test: (r) => r.keep === "drop" && qDecided(r) },
+    { k: "drop_draft", h: "外す（案）", test: (r) => r.keep === "drop" && !qDecided(r) },
+    { k: "undecided", h: "未定", test: (r) => r.keep !== "keep" && r.keep !== "drop" },
+    { k: "open", h: "未確定（本人がまだ決めていない）", test: (r) => !qDecided(r) },  // 本人の理由が空の行と、理由はあるが残すか外すかが未定の行
+  ];
+  // 質問票の表の上: 絞り込みのボタン（件数つき）と、照合の1行
+  function renderQuestionBar(wrap, info) {
+    const all = rowsOf("questions", info);
+    const bar = el("div", { class: "qbar", role: "group", "aria-label": "質問の絞り込み" });
+    for (const f of Q_FILTERS) {
+      const n = all.filter(f.test).length;
+      if (!n && f.k !== "all" && f.k !== "open" && state.qf !== f.k) continue;   // 件数の無い区分は出さない（未確定は 0 件でも出す）
+      bar.append(el("button", { type: "button", class: "chip" + (f.k === "open" && n ? " warn" : ""), "aria-pressed": String(state.qf === f.k),
+        onclick: () => { state.qf = f.k; state.sel = null; pushHash(); render(); } }, f.h, el("span", { class: "count", text: String(n) })));
+    }
+    wrap.append(bar);
+    const cov = info.coverage; if (!cov || typeof cov !== "object") return;  // 質問票が読めないとき（上に赤い行が出る）は、サーバが照合を添えない
+    const line = el("div", { class: "qcov" });
+    const part = (label, ids, cls, title) => {
+      const s = el("span", { class: "part" + (ids.length && cls ? " " + cls : "") }, label + " " + ids.length + "件");
+      if (ids.length) { s.append("（"); ids.forEach((id, i) => { if (i) s.append("・"); const a = idLink(id); if (title && Object.hasOwn(title, id)) a.title = title[id]; s.append(a); }); s.append("）"); }
+      return s;
+    };
+    const notes = {}; (cov.hypotheses_skipped || []).forEach((u) => { if (u.note) notes[u.hypothesis_id] = u.note; });
+    line.append(part("つながらない質問", cov.unlinked_questions || [], "warn"), part("質問の無い仮説", cov.hypotheses_without_question || [], "warn"),
+      part("質問を置かないと決めた仮説", (cov.hypotheses_skipped || []).map((u) => u.hypothesis_id), "", notes));
+    for (const c of cov.conflicts || []) {
+      const s = el("span", { class: "part bad" }, "食い違い: ", idLink(c.hypothesis_id), " は質問を置かないと決めたが、");
+      (c.questions || []).forEach((id, i) => { if (i) s.append("・"); s.append(idLink(id)); });
+      s.append(" が聞いている"); line.append(s);
+    }
+    wrap.append(line);
+  }
   // 表の列（ファイルごと）。fn は行から表示値を作る
+  // --- 試作のシート。やめた試作（dropped）は、仮説を試す試作に数えない ---
+  function mvpCoverageOf() { const m = state.data && state.data.files.mvps; return m && m.coverage && typeof m.coverage === "object" ? m.coverage : null; }
+  function mvpStatusBadge(r) {
+    const w = typeof r.status === "string" && Object.hasOwn(TAB_WORD.mvps.status, r.status) ? TAB_WORD.mvps.status[r.status] : null;
+    return w ? el("span", { class: "badge " + w[1], text: w[0] }) : el("span", { class: "badge dim", text: r.status == null ? "未記入" : String(r.status) });
+  }
+  // 試作の行の「試す仮説」: 番号（リンク）と主張。2つ以上なら件数も出す
+  function mvpHypCell(r, full) {
+    const n = Array.isArray(r.hypothesis_ids) ? r.hypothesis_ids.filter((x) => typeof x === "string").length : 0;
+    const cell = hypCell(r, full, "仮説なし");
+    if (n < 2) return cell;
+    return el("div", {}, el("span", { class: "dim", text: n + "件" }), cell);
+  }
+  // 仮説の行の「試作」: その仮説を試す試作の番号。試作では試さないと決めた仮説は、その旨（両方あれば食い違い）
+  function mvpsCell(r, withNote) {
+    const cov = mvpCoverageOf(); if (!cov) return el("span", { class: "dim", text: "—" });
+    const by = (cov.by_hypothesis || {})[String(r.id)] || {};
+    const ids = by.mvps || [];
+    const unt = (cov.untested || []).find((u) => u.hypothesis_id === String(r.id));
+    const f = document.createDocumentFragment();
+    ids.forEach((id) => f.append(idLink(id), " "));
+    if (unt) f.append(el("span", { class: "badge muted", title: unt.note || "", text: "試作では試さない" }), withNote && unt.note ? el("span", { class: "why", text: " " + unt.note }) : "");
+    if (unt && ids.length) f.append(" ", el("span", { class: "badge bad", text: "食い違い" }));
+    if (!ids.length && !unt) f.append(el("span", { class: "dim", text: withNote ? "試作なし" : "—" }));
+    return f;
+  }
+  const M_FILTERS = [
+    { k: "all", h: "すべて", test: () => true },
+    { k: "live", h: "生きている試作", test: (r) => r.status !== "dropped" },
+    { k: "dropped", h: "やめた", test: (r) => r.status === "dropped" },
+  ];
+  // 試作の表の上: 表の切り替え（試作ごと・仮説ごと）、絞り込みのボタン、照合の1行
+  function renderMvpBar(wrap, info) {
+    const all = rowsOf("mvps", info);
+    const cov = info.coverage && typeof info.coverage === "object" ? info.coverage : null;
+    const view = el("div", { class: "qbar", role: "group", "aria-label": "表の切り替え" });
+    for (const [k, h] of [["mvp", "試作ごと"], ["hyp", "仮説ごと"]]) {
+      view.append(el("button", { type: "button", class: "chip", "aria-pressed": String(state.mv === k), onclick: () => { state.mv = k; state.sel = null; state.sort = null; pushHash(); render(); } }, h));
+    }
+    wrap.append(view);
+    const bar = el("div", { class: "qbar", role: "group", "aria-label": state.mv === "hyp" ? "仮説の絞り込み" : "試作の絞り込み" });
+    if (state.mv === "hyp") {
+      const n = cov ? (cov.hypotheses_unchecked || []).length : 0;
+      for (const [k, h, c] of [["all", "すべて", rowsOf("hypotheses", state.data.files.hypotheses).length], ["unchecked", "試作でも質問でも確かめられない仮説", n]]) {
+        bar.append(el("button", { type: "button", class: "chip" + (k === "unchecked" && c ? " warn" : ""), "aria-pressed": String(state.mh === k), onclick: () => { state.mh = k; pushHash(); render(); } }, h, el("span", { class: "count", text: String(c) })));
+      }
+    } else {
+      for (const f of M_FILTERS) {
+        const n = all.filter(f.test).length;
+        if (!n && f.k !== "all" && state.mf !== f.k) continue;   // 件数の無い区分は出さない
+        bar.append(el("button", { type: "button", class: "chip", "aria-pressed": String(state.mf === f.k), onclick: () => { state.mf = f.k; state.sel = null; pushHash(); render(); } }, f.h, el("span", { class: "count", text: String(n) })));
+      }
+    }
+    wrap.append(bar);
+    if (!cov) return;   // 試作のシートが読めないとき（上に赤い行が出る）は、サーバが照合を添えない
+    const line = el("div", { class: "qcov" });
+    const part = (label, ids, cls, title) => {
+      const s = el("span", { class: "part" + (ids.length && cls ? " " + cls : "") }, label + " " + ids.length + "件");
+      if (ids.length) { s.append("（"); ids.forEach((id, i) => { if (i) s.append("・"); const a = idLink(id); if (title && Object.hasOwn(title, id)) a.title = title[id]; s.append(a); }); s.append("）"); }
+      return s;
+    };
+    const notes = {}; (cov.untested || []).forEach((u) => { if (u.note) notes[u.hypothesis_id] = u.note; });
+    line.append(part("どの仮説も試さない試作", cov.unlinked_mvps || [], "warn"), part("試作でも質問でも確かめられない仮説", cov.hypotheses_unchecked || [], "warn"),
+      part("試作の無い仮説", cov.hypotheses_without_mvp || [], ""), part("確かめないと決めた仮説", cov.hypotheses_decided_unchecked || [], "", notes));
+    for (const c of cov.conflicts || []) {
+      const s = el("span", { class: "part bad" }, "食い違い: ", idLink(c.hypothesis_id), " は試作では試さないと決めたが、");
+      (c.mvps || []).forEach((id, i) => { if (i) s.append("・"); s.append(idLink(id)); });
+      s.append(" が試している"); line.append(s);
+    }
+    if (cov.question_sheet === "none") line.append(el("span", { class: "part", text: "（質問票なし）" }));
+    if (cov.question_sheet === "unreadable") line.append(el("span", { class: "part bad", text: "（質問票を読めない）" }));
+    wrap.append(line);
+  }
+  // 「仮説ごと」の表: 箱の仮説の全部を1行ずつ（手で作った対応表と同じ向き）。行は選べない（番号のリンクで仮説・試作・質問へ飛ぶ）
+  function renderByHypothesis(wrap, info) {
+    const cov = info.coverage && typeof info.coverage === "object" ? info.coverage : null;
+    if (!cov) return;
+    let hyps = rowsOf("hypotheses", state.data.files.hypotheses).slice();
+    const q = state.filter.trim().toLowerCase();
+    const unchecked = new Set(cov.hypotheses_unchecked || []);
+    if (state.mh === "unchecked") hyps = hyps.filter((h) => unchecked.has(String(h.id)));
+    const noteOf = (h) => (cov.notes || {})[String(h.id)] || {};
+    if (q) hyps = hyps.filter((h) => (valuesText(h) + valuesText(noteOf(h)) + valuesText((cov.by_hypothesis || {})[String(h.id)])).includes(q));
+    if (!hyps.length) { wrap.append(el("div", { class: "empty", text: "この絞り込みに当たる仮説はありません" })); return; }
+    const withQ = cov.question_sheet === "ok";   // 質問票の無い箱・読めない箱では「質問」の列を出さない
+    const heads = ["仮説", "試作"].concat(withQ ? ["質問"] : [], ["分かること", "分からないこと"]);
+    const thead = el("thead"), tr = el("tr"); heads.forEach((h) => tr.append(el("th", { class: "plain", text: h }))); thead.append(tr);
+    const tbody = el("tbody");
+    for (const h of hyps) {
+      const id = String(h.id), n = noteOf(h);
+      const row = el("tr", { "data-id": id, class: unchecked.has(id) ? "plain gap" : "plain" });
+      row.append(el("td", {}, el("div", { class: "hyp" }, idLink(id), badge("status", h.status), unchecked.has(id) ? el("span", { class: "badge warn", text: "確かめられない" }) : null),
+        el("div", { class: "claim-line", text: typeof h.claim === "string" ? h.claim : "" })));
+      row.append(el("td", {}, mvpsCell(h, true)));
+      if (withQ) { const qs = ((cov.by_hypothesis || {})[id] || {}).questions || []; const f = document.createDocumentFragment(); qs.forEach((x) => f.append(idLink(x), " ")); row.append(el("td", {}, qs.length ? f : el("span", { class: "dim", text: "質問なし" }))); }
+      for (const k of ["shows", "not_shows"]) row.append(el("td", { class: "text" }, n[k] ? el("div", { class: "full" }, linkify(n[k])) : el("span", { class: "dim", text: "—" })));
+      tbody.append(row);
+    }
+    wrap.append(el("table", {}, thead, tbody));
+  }
   const COLS = {
     hypotheses: [
       { k: "id", h: "ID", cls: "id" }, { k: "kind", h: "種類" }, { k: "claim", h: "主張", cls: "title" }, { k: "status", h: "状態" },
       { k: "priority", h: "優先" }, { k: "due", h: "期限", cls: "date" },
       { k: "_evidence", h: "根拠", cls: "num", fn: (r) => countOf(r.evidence) },
       { k: "_judge", h: "最新の判定", fn: (r) => lastJudgement(r) },
+      { k: "_questions", h: "質問", node: (r) => questionsCell(r), fn: (r) => ((coverageOf() || {}).questions_by_hypothesis || {})[String(r.id)] || [] },
+      { k: "_mvps", h: "試作", node: (r) => mvpsCell(r, false), fn: (r) => (((mvpCoverageOf() || {}).by_hypothesis || {})[String(r.id)] || {}).mvps || [] },
+    ],
+    mvps: [
+      { k: "id", h: "ID", cls: "id" }, { k: "name", h: "名前", cls: "title" }, { k: "status", h: "状態", node: (r) => mvpStatusBadge(r) },
+      { k: "order", h: "順番", cls: "num" }, { k: "hypothesis_ids", h: "試す仮説", node: (r) => mvpHypCell(r, false) },
+      { k: "shows", h: "分かること", cls: "text" }, { k: "not_shows", h: "分からないこと", cls: "text" },
+    ],
+    questions: [
+      { k: "id", h: "ID", cls: "id" }, { k: "text", h: "質問", cls: "title" },
+      { k: "hypothesis_ids", h: "仮説", node: (r) => hypCell(r, false) }, { k: "where", h: "どこで", cls: "text" },
+      { k: "keep", h: "残すか", node: (r) => keepBadge(r) },
+      { k: "owner_reason", h: "本人の理由", cls: "text", node: (r) => (filled(r.owner_reason) ? null : el("span", { class: "badge dim", text: "未確定" })), fn: (r) => (filled(r.owner_reason) ? r.owner_reason : "") },
+      { k: "decided_on", h: "決めた日", cls: "date" },
     ],
     issues: [
       { k: "id", h: "ID", cls: "id" }, { k: "question", h: "問い", cls: "title" }, { k: "status", h: "状態" }, { k: "priority", h: "優先" },
@@ -74,6 +294,12 @@
     todo: [
       { k: "id", h: "ID", cls: "id" }, { k: "title", h: "題名", cls: "title" }, { k: "status", h: "状態" }, { k: "owner", h: "担当" },
       { k: "wbs_id", h: "WBS" }, { k: "due", h: "期限", cls: "date" }, { k: "source", h: "出どころ", cls: "text" },
+    ],
+    stakeholders: [
+      { k: "id", h: "ID", cls: "id" }, { k: "name", h: "名前", cls: "text" }, { k: "role", h: "立場", cls: "title" }, { k: "organization", h: "所属", cls: "text" },
+      { k: "_influence", h: "影響", fn: (r) => TAB_WORD.stakeholders.influence[r.influence] || r.influence },
+      { k: "_status", h: "関わり", fn: (r) => (TAB_WORD.stakeholders.status[r.status] || [r.status])[0] },
+      { k: "updated_on", h: "確認した日", cls: "date" },
     ],
     context: [
       { k: "name", h: "名前" }, { k: "url", h: "場所", cls: "id" }, { k: "summary", h: "要約", cls: "text" },
@@ -104,7 +330,7 @@
     return [];
   }
 
-  const state = { items: [], index: null, data: null, tab: "hypotheses", filter: "", sort: null, sel: null, sig: "", layer: null, at: null, notice: "", hold: false };  // hold: URL で指定された Layer を開けていない（URL を書き換えない）
+  const state = { items: [], index: null, data: null, tab: "hypotheses", filter: "", sort: null, sel: null, sig: "", layer: null, at: null, notice: "", hold: false, qf: "all", mv: "mvp", mf: "all", mh: "all" };  // hold: URL で指定された Layer を開けていない（URL を書き換えない）
   const SCOPE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;  // サーバの /api/find が受ける形と同じ
   const PICK_MAX = 200;   // 「案件を選ぶ」に一度に並べる数（超えたら言葉で絞る）
   const pick = { rows: [], total: 0, matched: 0, seq: 0, timer: null, cands: false, want: null };  // want: 候補を選んだ後に開くタブと行（?task= など）
@@ -159,6 +385,7 @@
     return el("span", { class: "badge", text: String(v) });
   }
   function cellValue(col, row) {
+    if (col.node) { const n = col.node(row); if (n) return n; }   // 列が自分で描く（質問票の仮説・残すか など）。null なら下のふつうの描き方
     const raw = col.fn ? col.fn(row) : row[col.k];
     if (col.k === "status" || col.k === "priority" || col.k === "kind") return badge(col.k, raw);
     if (Array.isArray(raw)) { const f = document.createDocumentFragment(); raw.forEach((x) => f.append(typeof x === "string" ? linkify(x) : el("span", { text: JSON.stringify(x) }), " ")); return raw.length ? f : el("span", { class: "dim", text: "—" }); }
@@ -244,6 +471,7 @@
     for (const f of FILES) {
       const info = files[f.key];
       if (!info) continue;  // 箱の無い Layer・Layer の無い箱では、その組のタブを出さない
+      if ((f.key === "questions" || f.key === "mvps" || f.key === "stakeholders") && !info.exists && !rowsOf(f.key, info).length) continue;  // 質問票・試作・ステークホルダーのシートの無い箱では、そのタブを出さない
       if (lastGroup && lastGroup !== f.group) nav.append(el("span", { class: "tab-sep", text: "｜" }));
       lastGroup = f.group;
       const n = rowsOf(f.key, info).length;
@@ -258,6 +486,12 @@
     let rows = rowsOf(key, info).slice();
     const q = state.filter.trim().toLowerCase();
     if (q) rows = rows.filter((r) => valuesText(r).includes(q));
+    if (key === "questions" && state.qf !== "all") { const f = Q_FILTERS.find((x) => x.k === state.qf); if (f) rows = rows.filter(f.test); }
+    if (key === "mvps" && state.mf !== "all") { const f = M_FILTERS.find((x) => x.k === state.mf); if (f) rows = rows.filter(f.test); }
+    if (key === "mvps" && !state.sort) {   // 並べ替えていないときは作る順番の順（順番の無い行は後ろ。同じ順番はシートの並びのまま）
+      const ord = (r) => (Number.isInteger(r.order) && r.order >= 1 ? r.order : Infinity);
+      rows = rows.map((r, i) => [r, i]).sort((a, b) => (ord(a[0]) - ord(b[0])) || (a[1] - b[1])).map((x) => x[0]);
+    }
     if (state.sort) {
       const { k, dir } = state.sort; const col = COLS[key].find((c) => c.k === k);
       const val = (r) => { const v = col && col.fn ? col.fn(r) : r[k]; return isUnknown(v) ? "￿" : String(Array.isArray(v) ? v.join(",") : v); };
@@ -286,9 +520,12 @@
       }
       wrap.append(c);
     }
+    if (key === "questions" && info.exists) renderQuestionBar(wrap, info);
+    if (key === "mvps" && !(info.coverage && typeof info.coverage === "object")) state.mv = "mvp";   // 照合の無いとき（シートを読めない）は「仮説ごと」の表を出せないので、試作の表に戻す
+    if (key === "mvps" && info.exists) { renderMvpBar(wrap, info); if (state.mv === "hyp" && info.coverage) { renderByHypothesis(wrap, info); return; } }
     const rows = rowsFor(key);
-    if (!rows.length) { wrap.append(el("div", { class: "empty", text: info.exists ? "行がありません" : `${key}.yaml はありません` })); return; }
-    const cols = COLS[key] || COLS.todo;
+    if (!rows.length) { wrap.append(el("div", { class: "empty", text: info.exists ? ((key === "questions" || key === "mvps") && rowsOf(key, info).length ? "この絞り込みに当たる行はありません" : "行がありません") : `${key}.yaml はありません` })); return; }
+    const cols = colsFor(key);
     const thead = el("thead"), tr = el("tr");
     for (const c of cols) {
       const arrow = state.sort && state.sort.k === c.k ? (state.sort.dir > 0 ? "▲" : "▼") : "";
@@ -462,15 +699,27 @@
     const row = state.sel ? rows.find((r) => String(r.id) === state.sel) : null;
     if (!row) { aside.hidden = true; aside.replaceChildren(); return; }
     aside.hidden = false; aside.replaceChildren();
-    const title = row.claim || row.question || row.deliverable || row.milestone || row.title || row.name || "";
+    const title = row.claim || row.question || row.deliverable || row.milestone || row.title || row.name || (state.tab === "questions" ? row.text : "") || "";
     aside.append(el("h2", {}, el("span", { class: "id", text: String(row.id) }), el("span", { class: "title", text: String(title) }), el("button", { class: "close", title: "閉じる", onclick: () => { state.sel = null; pushHash(); render(); } }, "×")));
     const order = Object.keys(row).filter((k) => k !== "id");
     const dl = el("dl", { class: "kv" });
     for (const k of order) {
-      dl.append(el("dt", { text: LABEL[k] || k }));
+      dl.append(el("dt", { text: (TAB_LABEL[state.tab] || {})[k] || LABEL[k] || k }));
       const v = row[k];
-      dl.append(el("dd", {}, (k === "status" || k === "priority" || k === "kind") ? badge(k, v) : renderValue(v, 0)));
+      const tw = typeof v === "string" ? ((TAB_WORD[state.tab] || {})[k] || {})[v] : undefined;
+      if (state.tab === "questions" && k === "keep") dl.append(el("dd", {}, keepBadge(row)));
+      else if (state.tab === "questions" && k === "owner_reason" && !filled(v)) dl.append(el("dd", {}, el("span", { class: "badge dim", text: "未確定（本人がまだ理由を言っていない）" })));
+      else if (state.tab === "questions" && k === "hypothesis_ids") dl.append(el("dd", {}, hypCell(row, true)));
+      else if (state.tab === "mvps" && k === "hypothesis_ids") dl.append(el("dd", {}, mvpHypCell(row, true)));
+      else if (state.tab === "mvps" && k === "status") dl.append(el("dd", {}, mvpStatusBadge(row)));
+      else if (Array.isArray(tw)) dl.append(el("dd", {}, el("span", { class: "badge " + tw[1], text: tw[0] })));
+      else if (typeof tw === "string") dl.append(el("dd", { text: tw }));
+      else dl.append(el("dd", {}, (k === "status" || k === "priority" || k === "kind") ? badge(k, v) : renderValue(v, 0)));
     }
+    if (state.tab === "questions" && !("owner_reason" in row)) { dl.append(el("dt", { text: LABEL.owner_reason })); dl.append(el("dd", {}, el("span", { class: "badge dim", text: "未確定（本人がまだ理由を言っていない）" }))); }
+    if (state.tab === "hypotheses" && coverageOf()) { dl.append(el("dt", { text: "質問" })); dl.append(el("dd", {}, questionsCell(row))); }
+    if (state.tab === "hypotheses" && mvpCoverageOf()) { dl.append(el("dt", { text: "試作" })); dl.append(el("dd", {}, mvpsCell(row, true))); }
+    if (state.tab === "mvps" && !("hypothesis_ids" in row)) { dl.append(el("dt", { text: TAB_LABEL.mvps.hypothesis_ids })); dl.append(el("dd", {}, mvpHypCell(row, true))); }
     aside.append(dl);
   }
   function ensureTab() {
@@ -493,7 +742,9 @@
 
   function goTo(id) {
     const f = fileOf(id); if (!f) return;
-    state.tab = f; state.sel = id; state.filter = ""; $("#filter").value = ""; pushHash(); render();
+    state.tab = f; state.sel = id; state.filter = ""; $("#filter").value = ""; if (f === "questions") state.qf = "all";  // 飛んだ先の行が、質問票の絞り込みで隠れないように
+    if (f === "mvps") { state.mf = "all"; state.mv = "mvp"; state.sort = null; }   // 試作も同じ（「仮説ごと」の表には試作の行が無い）
+    pushHash(); render();
   }
   function rebuildKnown() {
     for (const k of Object.keys(known)) delete known[k];

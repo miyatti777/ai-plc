@@ -874,6 +874,29 @@ MAX_OPERATION_SUMMARY = 200
 COMMAND_PREFIX = re.compile(r"[a-z][a-z0-9]{1,11}")
 RESERVED_COMMAND_PREFIXES = frozenset({"plc", "pm", "ppm"})   # the prefixes of the core's own commands
 
+# contract v0.13: the optional operation field ask_examples (how a human asks for the operation without naming it).
+# The phrases go into the description of the per-operation command files, so their shape is narrow.
+OPTIONAL_OPERATION_FIELDS = {"ask_examples"}
+MAX_ASK_EXAMPLES = 5
+MIN_ASK_EXAMPLE_CHARS, MAX_ASK_EXAMPLE_CHARS = 2, 40
+# quotes, markup, the ASCII colon (a plain YAML scalar breaks on ": "), control characters (C0, DEL, C1), line and
+# paragraph separators, and invisible or direction-changing characters (a human confirms the phrases by reading them)
+ASK_EXAMPLE_FORBIDDEN = re.compile("[\"'「」『』`\\\\<>{}$|#:\\x00-\\x1f\\x7f-\\x9f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
+
+
+def _ask_examples(value):
+    if not isinstance(value, list) or not 1 <= len(value) <= MAX_ASK_EXAMPLES:
+        raise Held("ask_examples must be a list of 1 to %d phrases" % MAX_ASK_EXAMPLES)
+    phrases = []
+    for item in value:
+        phrase = item.strip() if isinstance(item, str) else None
+        if (phrase is None or not MIN_ASK_EXAMPLE_CHARS <= len(phrase) <= MAX_ASK_EXAMPLE_CHARS
+                or ASK_EXAMPLE_FORBIDDEN.search(phrase) or phrase in phrases):
+            raise Held("an ask example must be a unique one-line phrase of %d to %d characters without quotes or markup"
+                       % (MIN_ASK_EXAMPLE_CHARS, MAX_ASK_EXAMPLE_CHARS))
+        phrases.append(phrase)
+    return phrases
+
 
 def operations_block(common_text, binding):
     """The operations declared in the addon's common file, or None when it has no block. Raises Held when invalid.
@@ -887,7 +910,8 @@ def operations_block(common_text, binding):
 def operations_declaration(common_text, binding):
     """{"operations": [...], "command_prefix": str or None} from the addon's common file, or None without a block.
 
-    Same checks as operations_block, plus the optional command_prefix (contract v0.12). Raises Held when invalid.
+    Same checks as operations_block, plus the optional command_prefix (contract v0.12). An operation may carry
+    the optional ask_examples (contract v0.13). Raises Held when invalid.
     """
     begins, ends = common_text.count(OPERATIONS_BEGIN), common_text.count(OPERATIONS_END)
     if begins == 0 and ends == 0:
@@ -908,8 +932,8 @@ def operations_declaration(common_text, binding):
     forms = {f["form_id"] for f in binding["forms"]}
     names, result = set(), []
     for item in operations:
-        if not isinstance(item, dict) or set(item) != OPERATION_FIELDS:
-            raise Held("an operation needs exactly name, form_id, writes and summary")
+        if not isinstance(item, dict) or set(item) - OPTIONAL_OPERATION_FIELDS != OPERATION_FIELDS:
+            raise Held("an operation needs exactly name, form_id, writes and summary (ask_examples is optional)")
         name = item["name"]
         if not isinstance(name, str) or not OPERATION_NAME.fullmatch(name) or name in names:
             raise Held("operation name must be unique lower-case letters, digits and hyphens")
@@ -921,7 +945,10 @@ def operations_declaration(common_text, binding):
         summary = _text(item["summary"], "operation summary").strip()
         if len(summary) > MAX_OPERATION_SUMMARY or "\n" in summary or "\r" in summary:
             raise Held("operation summary must be one line of at most %d characters" % MAX_OPERATION_SUMMARY)
-        result.append({"name": name, "form_id": item["form_id"], "writes": item["writes"], "summary": summary})
+        entry = {"name": name, "form_id": item["form_id"], "writes": item["writes"], "summary": summary}
+        if "ask_examples" in item:   # only when declared: an operation without it returns the same keys as before v0.13
+            entry["ask_examples"] = _ask_examples(item["ask_examples"])
+        result.append(entry)
     return {"operations": result, "command_prefix": prefix}
 
 
@@ -1029,7 +1056,9 @@ def addon_operation(layer, *, allowed_roots, operation, verified_selections=(), 
                 "private_reads": 0, "MatterTrace_generated": False,
                 "addon_init_record_state": init_record_state,
                 "caller_must": ("writes: true の操作でも、変更の内容を本人に示して確定を取るまで書かない。書く範囲は Layer の中で、本人が今回頼んだ範囲だけ"
-                                if declared_op["writes"] else "writes: false の操作は案を出すだけで、書かない"),
+                                if declared_op["writes"] else "writes: false の操作は案を出すだけで、書かない")
+                               + ("。相談の例文（ask_examples）で始めた時は、どの言葉をこの操作の依頼と読んだかを結果の先頭に出す"
+                                  if "ask_examples" in declared_op else ""),
                 "execution_note": "実施：操作の型の読取のみ（実行・保存は入口のスキルの手順と本人の確定の後）"}
     except (Held, OSError, ValueError, TypeError, KeyError, AttributeError, UnicodeDecodeError, yaml.YAMLError) as exc:
         return _held(type(exc).__name__ + ": " + str(exc), coverage)

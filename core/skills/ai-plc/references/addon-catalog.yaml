@@ -37,7 +37,11 @@ addons:
     operations:   # 箱の中の操作。本文は entry、呼び出しは /<name>
       - {name: pm-issue, entry: .claude/skills/aipm-guided/ops/issue.md, writes: true}
       - {name: pm-hypothesis, entry: .claude/skills/aipm-guided/ops/hypothesis.md, writes: true}
+      - {name: pm-question, entry: .claude/skills/aipm-guided/ops/question.md, writes: true}   # 質問票の項目を下書きする・本人の言葉で確定する・仮説と照合する
+      - {name: pm-mvp, entry: .claude/skills/aipm-guided/ops/mvp.md, writes: true}   # 試作（MVP）を足す・状態を変える・仮説と結ぶ・仮説と質問票に照合する
       - {name: pm-todo, entry: .claude/skills/aipm-guided/ops/todo.md, writes: true}
+      - {name: pm-stakeholder, entry: .claude/skills/aipm-guided/ops/stakeholder.md, writes: true}   # 関わる人のシートの1人を足す・直す
+      - {name: pm-sheets, entry: .claude/skills/aipm-guided/ops/sheets.md, writes: true}   # WBS・ToDo・節目の組を合わせ、全シートのずれを一覧にし、差分を一度の確定で書く
       - {name: pm-suggest, entry: .claude/skills/aipm-guided/ops/capture.md, writes: false}
       - {name: pm-today, entry: .claude/skills/aipm-guided/ops/today.md, writes: false}
       - {name: pm-persona, entry: .claude/skills/aipm-guided/ops/persona.md, writes: false}
@@ -54,13 +58,15 @@ addons:
     init:
       by: entry_skill
       when: collection_phase_7_5
-      command: python3 .claude/skills/aipm-guided/package.py init --layer <Layer> --light   # 箱の記録と Sheets/todo.yaml・wbs.yaml だけ。既にあれば作らない
+      command: python3 .claude/skills/aipm-guided/package.py init --layer <Layer> --light   # 箱の記録と Sheets/todo.yaml・wbs.yaml・stakeholders.yaml だけ。既にあれば作らない
       record: mode_init
     stage_reads:
-      collection: AIPM ライトモード   # aipm-guided SKILL.md の節「AIPM ライトモード（aipm-light。…）」の初期化
-      inception: AIPM ライトモード    # 同じ節の「人間の TODO」
+      collection: AIPM ライトモード   # aipm-guided SKILL.md の節「AIPM ライトモード（aipm-light。…）」の初期化（simple の Layer はここで WBS の行も足す。「定期の見直し」の案も backlog の確認表示に出す）
+      inception: AIPM ライトモード    # 同じ節の「人間の TODO」「WBS の行と wbs_id」「定期の見直し」
       construction: AIPM ライトモード # 同じ節の「箱の中の操作」
       operation: AIPM ライトモード    # 同じ節の「箱の中の操作」「validate」
     operations:
       - {name: pm-todo, entry: .claude/skills/aipm-guided/ops/todo.md, writes: true}
+      - {name: pm-stakeholder, entry: .claude/skills/aipm-guided/ops/stakeholder.md, writes: true}   # 関わる人のシートの1人を足す・直す
+      - {name: pm-sheets, entry: .claude/skills/aipm-guided/ops/sheets.md, writes: true}   # WBS と ToDo のシートを backlog と成果物に合わせる
       - {name: pm-init, entry: .claude/skills/aipm-guided/ops/init.md, writes: false, before_selection: true}

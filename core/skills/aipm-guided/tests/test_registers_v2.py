@@ -29,10 +29,10 @@ class Base(unittest.TestCase):
     def hyps(self,root,rows):base.write_yaml(base.reg(root,'hypotheses'),{'hypotheses':rows})
 
 class Version(Base):
-    def test_v1_frozen_bytes_equal_the_contract_before_t005(self):
+    def test_v1_frozen_bytes_equal_the_contract_as_released(self):
         self.assertEqual(hashlib.sha256((METHOD/'registers_contract.v1.yaml').read_bytes()).hexdigest(),V1_SHA256)
         self.assertEqual(package.registers_contract_path(1),METHOD/'registers_contract.v1.yaml')
-        latest=package.load(METHOD/'registers_contract.yaml');self.assertEqual((latest['version'],latest['contract_suffix']),(4,'+registers.4'))
+        latest=package.load(METHOD/'registers_contract.yaml');self.assertEqual((latest['version'],latest['contract_suffix']),(8,'+registers.8'))
 
     def test_v1_package_still_validates_after_the_change(self):
         layer=self.base/'v1';root,c=v1_registers_fixture(layer)
@@ -54,7 +54,7 @@ class Version(Base):
         layer=self.base/'init';layer.mkdir();(layer/'Context').mkdir()
         base.write_yaml(layer/'intent.yaml',{'scope_id':'L-V2','scope_name':'v2','work_style':'aipm','aipm':{'layout':'nested_v1','date':'2026-10-22','registers':True},'goal':{'description':'synthetic'}})
         r=package.init(layer);c=package.load(Path(r['package'])/'format_contract.yaml')
-        self.assertTrue(c['version'].endswith('+registers.4'));self.assertEqual(c['registers_contract_version'],4)
+        self.assertTrue(c['version'].endswith('+registers.8'));self.assertEqual(c['registers_contract_version'],8)
         self.assertEqual(c['registers_contract_sha256'],base.sha(METHOD/'registers_contract.yaml'))
 
     def test_unknown_saved_version_is_refused(self):

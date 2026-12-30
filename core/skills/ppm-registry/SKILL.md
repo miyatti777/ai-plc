@@ -35,6 +35,7 @@ Inception の Re-Inception と Operation の節目（Phase 5.5 を通した成�
 - 反映するのは `intent.yaml` の `display_name` と Registry の `projects.name` だけ（`python3 .claude/db/plc_query.py sql "UPDATE projects SET name='<新名>' WHERE scope_id='<ID>'"`。出力に `Error:` が無いことを確かめる）。`scope_name`・Scope ID・パス・Goal は変えない
 - 判断と結果を backlog の `refactoring_log` に1行残す。変更しなかったときは通知を増やさない
 - cancelled・paused の案件、Layer が見つからない・重複している案件では改名しない
+- 細かい照合・途中で止まったとき・取り消し・事前の許可は [display-name.md](../ai-plc/references/display-name.md)
 
 ## 注意
 

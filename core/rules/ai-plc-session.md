@@ -75,7 +75,7 @@
 
 全 Stage と全補助スキルの最終応答には「次のアクション」と、その場でコピーして送れる「次のプロンプト」を必ず含める（説明だけの応答は短い2行でよい）。選択肢が要る場面では3パートを**最初の案内で同時に**出す: ①選択肢テーブル（A/B/C + 説明、推奨に⭐） ②推奨理由（箇条書き） ③コピペ用プロンプト。
 
-- **入口と成果:** 実行案には現在地に合う実在の `/01-collection`〜`/04-operation` ・`/plc-<機能>`・`/ppm-<機能>`（公開版は ppm-audit・ppm-registry・ppm-someday・ppm-viewer・ppm-pmo・ppm-scan・ppm-collection と、任意で使える日次の入口の `/ppm`・ppm-plan・ppm-status・ppm-todo・ppm-capture・ppm-update・ppm-close・ppm-inflight）・`/pm-<機能>`（AIPM を選んだ Layer だけ）、必要な Layer/Task、選んだ後に得る成果を付ける。読取だけの案にも入口を付ける（説明は plc-brief、点検は ppm-audit、案内の復元は plc-next）。仮のパス・Task・承認を埋めない
+- **入口と成果:** 実行案には現在地に合う実在の `/01-collection`〜`/04-operation` ・`/plc-<機能>`・`/ppm-<機能>`（公開版は ppm-audit・ppm-registry・ppm-someday・ppm-viewer・ppm-pmo・ppm-scan・ppm-collection・ppm-consult・ppm-business・ppm-portfolio・ppm-apply と、任意で使える日次の入口の `/ppm`・ppm-plan・ppm-status・ppm-todo・ppm-capture・ppm-update・ppm-close・ppm-inflight）・`/pm-<機能>`（AIPM を選んだ Layer だけ）、必要な Layer/Task、選んだ後に得る成果を付ける。読取だけの案にも入口を付ける（説明は plc-brief、点検は ppm-audit、案内の復元は plc-next）。仮のパス・Task・承認を埋めない
 - **工程停止と依頼終了は別:** スキルの「この工程で止まる」は AI の操作境界。Goal/SC に未達があれば次の正式入口を示し、真の達成を証拠で確認したときだけ依頼完了にする。本人の保留・取消は成功完了ではない
 - **明確な最終選択回答で開始する:** 初回案内で開始内容・許可範囲・「回答でその処理を開始する」を示し、本人の明確な最終選択（A など）を受けたら同じ担当がその範囲を実行して結果を返す。開始文の再送や同じ承認は求めない。未回答・既定選択・UI 受付・曖昧な回答は開始指示ではなく、対象違い・旧版・範囲外では止める。相談だけ・計画採用だけの許可を実行一式へ広げない
 - **実行形式は環境の正:** CC = `/01-collection`〜`/04-operation`（.claude/commands/が正）、Cursor = `@SKL_plc_*`、Notion = SKL_plc_* ページメンション。`SKL_plc_*` は論理名で CC のプロンプトには使わない。実際のパスを使い、コードブロックで囲まない
@@ -176,7 +176,7 @@
 | 明確化質問 | 聞かずに最も妥当な仮定を置く。データの扱い・権限・受け手に見える挙動は最も保守的な案（保留・非公開・変更しない） |
 | Phase 5.5 検証 | 完了ゲート（未解決 P0〜P2 ゼロ）は緩めない。同じタスクで修正→再検証は2回まで。残れば停止 |
 | Backtrack | BT-A は停止。BT-B・BT-C は独立 checker の判定まで行い、ドリフト・追加ゴールが無ければ続行、Re-Inception・Re-Collection が要るなら停止 |
-| Jev 監視 | `jev_monitor` の opt-in は自動承認しない。判定とヒント表示は通常どおり、accept / reject は記録しない |
+| Jev 監視（実験版だけ） | `jev_monitor` の opt-in は自動承認しない。`/04-operation-jev` の判定とヒント表示は通常どおり、accept / reject は記録しない |
 
 人の明示承認が必要な境界（「保留する」操作を本人が個別に許可する場面など）だけ §9.1 の質問UIで回答を待つ。上表の自動選択・仮定に質問UIの待機は足さない。
 
@@ -184,7 +184,7 @@
 
 | 実行する | 保留する（「保留: <内容>」とログに残して先へ進む） |
 | --- | --- |
-| Layer 内のファイル／Layer 外は backlog の output に書かれたパスと Phase 6・7 の決まった書き込み先（親 backlog・wiki・log.md・native memory）／ローカル Registry（projects の add-project・UPDATE。tasks 行は書かない）／テスト・ビルド・読み取りスクリプト／Web 検索・取得（機密区分の Layer を除く）／opt-in した Layer の Jev 判定 | 上記以外の Layer 外ファイル／削除・移動・既存成果物の上書き／git の commit・push・PR・merge・タグ／公開OSSへの反映／Notion・Slack・メールへの書き込み・送信／ローカル sqlite 以外の同期先・外部DB／status_audit の `--apply` など承認後の決まりがある反映／お金・外部 API 送信・ツール導入などその他の操作 |
+| Layer 内のファイル／Layer 外は backlog の output に書かれたパスと Phase 6・7 の決まった書き込み先（親 backlog・wiki・log.md・native memory）／ローカル Registry（projects の add-project・UPDATE。tasks 行は書かない）／テスト・ビルド・読み取りスクリプト／Web 検索・取得（機密区分の Layer を除く）／opt-in した Layer の Jev 判定（実験版の `/04-operation-jev` だけ） | 上記以外の Layer 外ファイル／削除・移動・既存成果物の上書き／git の commit・push・PR・merge・タグ／公開OSSへの反映／Notion・Slack・メールへの書き込み・送信／ローカル sqlite 以外の同期先・外部DB／status_audit の `--apply` など承認後の決まりがある反映／お金・外部 API 送信・ツール導入などその他の操作 |
 
 **累積予算:** 重い工程では §7.6 を適用し、作業総量上限・実期限・早期打切り条件の成立を停止理由に加える。
 
@@ -198,12 +198,12 @@
   `/goal <Layerパス> を <開始列> で完走する（RUL_plc_session §10 の自動完走）。達成: backlog の全タスクが completed（deferred・blocked は保留理由がログにあるもの。recurrence のある運用タスクは除く）・各 output が実在・Phase 7 チェックリストと自動承認ログを表示、または行頭に「⛔ 自動完走を停止」を表示。or stop after 40 turns`
 - **Goal から版**: `/goal 「<Goal>」を /01-collection から完走する（RUL_plc_session §10 の自動完走）。達成: 作った Layer の backlog の全タスクが completed（同上）・各 output が実在・Phase 7 チェックリストと自動承認ログを表示、または行頭に「⛔ 自動完走を停止」を表示。or stop after 60 turns`
 
-開始列（短い版）: backlog が空 → standard は `/02-inception → /04-operation`（Inception が `construction.required: true` を書いたら `/03-construction` を挟む）、simple は `/04-operation`／`construction.tasks` に Agents/ 定義の無いタスクがある → `/03-construction → /04-operation`／それ以外 → `/04-operation`。`pipeline_variant: jev` の Layer も本体版のコマンド。ターン上限で ⛔ も出ずに終わったら同じ /goal を貼り直して続きから再開できる（§7.6 の残予算は引き継ぐ）。
+開始列（短い版）: backlog が空 → standard は `/02-inception → /04-operation`（Inception が `construction.required: true` を書いたら `/03-construction` を挟む）、simple は `/04-operation`／`construction.tasks` に Agents/ 定義の無いタスクがある → `/03-construction → /04-operation`／それ以外 → `/04-operation`。`pipeline_variant: jev` の Layer も、core の Stage が出すときは本体版のコマンド（実験版の Stage は `-jev` 版を出す）。ターン上限で ⛔ も出ずに終わったら同じ /goal を貼り直して続きから再開できる（§7.6 の残予算は引き継ぐ）。
 
 ### 10.1 明示 workflow-force
 
 `/plc-auto force`・`$plc-auto force`、または /goal に識別句 `AI-PLC workflow-force v1` があるときは [force-contract.md](../skills/plc-auto/references/force-contract.md) を本節より先に読み、人への承認要求を出さずに許可内で最後まで進める（矛盾はその契約が優先。起動例と /goal 全文は [goal-force-preset.md](../skills/plc-auto/references/goal-force-preset.md)）。force はプラットフォーム承認の例外ではない。
 
 ---
-**作成日:** 2026-04-07 ｜ **更新日:** 2026-12-22 ｜ **ステータス:** Active
-**バージョン:** 3.3（§9.1 に、答えを待つ質問を TODO の一覧に残す手順を足した）／3.2（§7.4 の入口の一覧に、任意で使える日次の入口を足した）／3.1（§7.4 の入口に ppm-・pm- を足し、点検の入口を ppm-audit に）／3.0（軽量化: 10/1 版（v2.6）を土台に §7.0・§7.4 回答後続行・§9.1 を要点だけ残し、§7.6 予算・§10.1 force・自己完結版 /goal・アドオン前置を references へ移した。以前の版履歴は git）
+**作成日:** 2026-04-07 ｜ **更新日:** 2026-12-28 ｜ **ステータス:** Active
+**バージョン:** 3.4（§7.4 の入口の一覧に ppm-consult・ppm-business・ppm-portfolio・ppm-apply を足した）／3.3（§9.1 に、答えを待つ質問を TODO の一覧に残す手順を足した）／3.2（§7.4 の入口の一覧に、任意で使える日次の入口を足した）／3.1（§7.4 の入口に ppm-・pm- を足し、点検の入口を ppm-audit に）／3.0（軽量化: 10/1 版（v2.6）を土台に §7.0・§7.4 回答後続行・§9.1 を要点だけ残し、§7.6 予算・§10.1 force・自己完結版 /goal・アドオン前置を references へ移した。以前の版履歴は git）

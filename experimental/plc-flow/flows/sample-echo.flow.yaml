@@ -1,0 +1,19 @@
+# サンプルフロー（動作確認用）。書き込みは台帳だけ。
+name: sample-echo
+description: "入力した文を script step で受け渡すだけのサンプル"
+inputs:
+  message: {type: string, required: true}
+steps:
+  - id: first
+    type: script
+    name: "入力を JSON で返す"
+    run: ["python3", "-c", "import json,sys; print(json.dumps({'echo': sys.argv[1]}))", "${inputs.message}"]
+  - id: second
+    type: script
+    name: "前 step の出力を受けて ok を返す"
+    run: ["python3", "-c", "import json,sys; print(json.dumps({'ok': True, 'heard': sys.argv[1]}))", "${steps.first.output.echo}"]
+  - id: never
+    type: gate
+    name: "when が false のため skip される gate（デモ）"
+    when: "${steps.second.output.ok} == false"
+    prompt: "ここは表示されません"

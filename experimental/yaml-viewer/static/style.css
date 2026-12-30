@@ -124,3 +124,27 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--line); 
 .y-more { margin-top: 4px; }
 input.filter:disabled { opacity: .5; }
 .y-title { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* 質問票: 絞り込みのボタン・照合の行・仮説の主張 */
+.qbar { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px; }
+.chip { border: 1px solid var(--line); background: transparent; color: inherit; border-radius: 999px; padding: 2px 10px; font-size: 12px; cursor: pointer; }
+.chip[aria-pressed="true"] { background: var(--neutral-bg); border-color: var(--neutral); font-weight: 600; }
+.chip.warn { border-color: var(--warn); color: var(--warn); }
+.chip .count { margin-left: 6px; color: var(--muted); }
+.qcov { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--muted); margin: 0 0 8px; }
+.qcov .part.warn { color: var(--warn); }
+.qcov .part.bad { color: var(--bad); }
+.hyps { display: flex; flex-direction: column; gap: 2px; }
+.hyp { display: flex; gap: 6px; align-items: baseline; }
+.hyp .ref, .hyp > .dim { flex: none; white-space: nowrap; }   /* 番号は折り返さない（右の詳細で主張が長いとき） */
+.hyp .claim { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22em; }
+.hyp .claim.full { white-space: pre-wrap; overflow-wrap: anywhere; max-width: none; }
+
+/* 試作のシート: 「仮説ごと」の表（行は選べない）と、理由の文 */
+th.plain { cursor: default; }
+tr.plain { cursor: default; }
+tr.plain.gap td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
+.claim-line { color: var(--muted); font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; }
+.why { color: var(--muted); font-size: 12px; }
+
+tr.plain td .dim { white-space: nowrap; }

@@ -48,7 +48,7 @@ AI-PLC のステータスは、次の置き場所に分かれて記録されて�
 | `--layer PATH` | `PATH/intent.yaml` の scope_id を読んで `--scope` と同じに扱う（複数回指定できる。リポジトリからの相対パスか絶対パス） | 絞らない |
 | `--brief` | 短い要約だけを画面に出す。ファイルは何も書かない（§1.1） | 出さない |
 
-- `--apply` は `--jev` / `--approval-template` / `--brief` / `--scope` / `--layer` と同時に使えません（終了コード 2）
+- `--apply` は `--jev` / `--approval-template` / `--brief` / `--scope` / `--layer` と同時に使えません（終了コード 2）。対象は承認ファイルの行で決まるので、`--layer` などを外して実行します
 - `--brief` は `--jev` / `--approval-template` / `--out` と同時に使えません（終了コード 2）
 - Registry にも Layer にも無い scope を `--scope` に渡すと終了コード 2（打ち間違いで「食い違いなし」にならないように。表示はハッシュ ID）。`--layer` の先に intent.yaml が無い・scope_id が無いときも 2
 - `--yes` は `--apply` と一緒のときだけ使えます
@@ -58,6 +58,7 @@ AI-PLC のステータスは、次の置き場所に分かれて記録されて�
 
 - **読み取り専用です。** レポートも雛形も書かず、Jev も呼びません（外部送信なし）。作者の環境の実データで 1 秒未満（0.3〜0.4 秒）
 - `--scope` / `--layer` と一緒に使うと、1候補1行で出します。候補が無ければ「ステータス点検: 食い違いなし」の1行だけです
+- YAML として読めない計画ファイル（intent.yaml・backlog.yaml など）があるときは、その件数を最後に1行足し、候補が無くても「読めた範囲では食い違いなし」と出します（終了コードは変わりません）。`--scope` なしのときの場所は、`--brief` を外した報告の `unreadable` にあります
 
 ```
 C-1a2b3c4d:all_tasks_done_unclosed: 全タスク完了なのに未クローズ — intent を completed に（→Registry） — 反映するなら --approval-template → --apply

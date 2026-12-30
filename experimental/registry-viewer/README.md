@@ -1,4 +1,4 @@
-# experimental/registry-viewer — Project Registry ビューア（アルファ版 0.4.0-alpha）
+# experimental/registry-viewer — Project Registry ビューア（アルファ版 0.5.0-alpha）
 
 AI-PLC の Project Registry（`.claude/db/ai_plc.db`）と Layer のファイルを、ブラウザで見るローカル専用のツールです。**閲覧専用**で、DB にも Layer のファイルにも書きません。
 
@@ -14,9 +14,10 @@ AI-PLC の Project Registry（`.claude/db/ai_plc.db`）と Layer のファイル
   - ステータス点検の指摘（食い違い）と機密判定（Jev 実験版の `aiplc_status_audit.py` があるとき）
   - あなたの答えを待っている AI の質問（TODO の一覧に待ちの節があるとき。0.4.0-alpha〜）
   - 片づける候補（長く止まっている Project と閉じ忘れ。Jev 実験版の `aiplc_status_audit.py` があるとき。0.4.0-alpha〜）
+  - 状態ごとの列で並べた一覧（下の「状態ごとの列で見る」。0.5.0-alpha〜）
   - 分類（所属・種類・実行環境）のバッジと絞り込み（分類を付けたとき。下の「分類」）
 - できること: Layer のパスと起動プロンプトのコピー
-- できないこと: status の変更、行の追加・削除、名前や goal の編集、AI-PLC コマンドの実行、Notion への同期
+- できないこと: 質問への回答（ブラウザの画面で答えたいときは、別の道具の [決めること](../decision-inbox/README.md) を使います）、status の変更、行の追加・削除、名前や goal の編集、AI-PLC コマンドの実行、Notion への同期
 
 ## 前提
 
@@ -92,14 +93,34 @@ python3 .claude/db/registry_viewer/server.py
 | 「片づける候補」ボタン | 30日以上更新が無い Project と、タスクが全部終わって7日たっても閉じていない Project だけに絞り、理由を出します（決まりは core の `ppm-audit/tidy_candidates.py`。運用タスクが30日以内に動いている Project と、「続ける」と決めて30日たっていない Project は出ません）。詳細に、続ける・中止・完了を会話で決めるための文が出ます（この画面からは閉じません）。候補が無いとき、ステータス点検か core v2.8.0 以降のスキルが無いときは、ボタンが出ません |
 | 🔒 | ステータス点検と同じ基準で機密と判定された Project、または機密の所属（分類）の Project です。迷うものは機密の側に倒すので、機密でない Project にも付くことがあります |
 | 画面共有モード | 🔒 の Project の名前・goal・Layer パス・起動プロンプト・食い違いの理由・作業記録の更新・所属を伏せ、scope_id を `C-xxxxxxxx` にします。Program 別の表示では、私生活の Program（`display_group` が private）の名前をコード（`PG-xxxxxx`）にし、業務Project は名前を出さず `BIZ-xxxx` だけにします。ブラウザの表示を伏せるだけで（API の応答には含まれます）、ハッシュから元の ID を逆引きできるので秘匿化ではありません |
-| 起動プロンプト | Claude Code の形式です。intent が completed なら Re-Collection の `/01-collection`、backlog が空なら `/02-inception`（ただし intent の `workflow_depth` が simple なら `/04-operation`）、運用タスクだけの Layer と、それ以外は `/04-operation` を出します。intent に `pipeline_variant: jev` があっても本体版のコマンドを出します（実験版の `-jev` コマンドは凍結中のため）。Cursor・Codex では、それぞれの起動形式に読み替えてください |
+| 起動プロンプト | Claude Code の形式です。intent が completed なら Re-Collection の `/01-collection`、backlog が空なら `/02-inception`（ただし intent の `workflow_depth` が simple なら `/04-operation`）、運用タスクだけの Layer と、それ以外は `/04-operation` を出します。intent に `pipeline_variant: jev` があっても本体版のコマンドを出します（Jev 監視を使うなら `/0N-*-jev` を自分で打ちます）。Cursor・Codex では、それぞれの起動形式に読み替えてください |
 
 - 一覧の応答は、DB が変わっていなければ 15 秒のあいだ使い回します（Layer が多いと一覧の計算に数秒かかるため）。Layer の YAML の変更は、最長 15 秒遅れて反映されます。「再読み込み」でも同じです
 - 一覧を作るたびに、全 Layer を読み直します
 
+## 状態ごとの列で見る
+
+ヘッダの「表示」で「状態ごとの列」を選ぶと、Project を「これから・進行中・一時停止・完了・中止」の5列に並べます（Registry の planned・active・paused・completed・cancelled）。見るだけの表示で、列の移動や状態の変更はできません。
+
+- カードを押すと、右側に詳細が開きます。「詳細を閉じる」か Esc で閉じます（検索欄などに入力している間の Esc では閉じません）。幅の狭い画面では、詳細が全体に出ます
+- 5列はいつも全部出ます。status の絞り込みは効かず、検索・食い違いあり・片づける候補・所属・種類・実行環境の絞り込みと、並び順は効きます
+- 1列に20件ずつ出し、残りの件数をボタンに出します。選んだ表示はブラウザに保存します
+
+状態が実態とずれている疑いのある Project は、列の下の「状態を確かめたい案件」に分けて、理由を出します。列の見出しの件数を押すと、そこへ移ります。入るのは次の3つです。
+
+| 疑い | 決まり |
+| --- | --- |
+| 案件の記録（intent.yaml）と Registry の状態が違う | `status差` と同じ |
+| 長く更新が無い、またはタスクが全部終わったのに閉じていない | 「片づける候補」と同じ |
+| 進行中なのに Layer フォルダが見つからない | Registry の行はあるが、`Flow/`・`.ai-plc/` の下に Layer が無い |
+
+`食い違い N` のうち、状態に関わらないもの（タスク1件ごとの違いなど）は入りません。ステータス点検（`aiplc_status_audit.py`）が無い環境では、「片づける候補」の分は判定できません。
+
+画面共有モードでは、🔒 の Project のカードは `C-xxxxxxxx`・「答え待ち」の印・疑いがあるかどうかだけを出し、名前・タスク数・期限・更新日・親の案件・疑いの理由を伏せます。🔒 でない Project のカードでも、親が 🔒 なら親の名前を出しません。カードを押して開く詳細は、ほかの表示と同じです。
+
 ## Program 別の表示
 
-core の `business_registry.py`（`.claude/db/business_registry.py`）で Program・業務Project を作り、AI-PLC の案件とつないでいると、ヘッダに「表示: 親子ツリー／Program別」の切り替えが出ます。Program 別では、Program → 主な業務Project → Project の順にまとめます（グループの中では親子の入れ子を保ちます）。どこにもつながっていない Project は「未紐付け」にまとめます。
+core の `business_registry.py`（`.claude/db/business_registry.py`）で Program・業務Project を作り、AI-PLC の案件とつないでいると、ヘッダの「表示」に「Program別」が加わります（「親子ツリー」と「状態ごとの列」はいつでも選べます）。Program 別では、Program → 主な業務Project → Project の順にまとめます（グループの中では親子の入れ子を保ちます）。どこにもつながっていない Project は「未紐付け」にまとめます。
 
 出す条件（両方を満たすときだけ。満たさなければ今までどおりの一覧です）:
 
@@ -123,7 +144,7 @@ python3 .claude/db/business_registry.py link L-0000 "合成の業務A" --yes
 
 ## 分類（所属・種類・実行環境）
 
-各 Project に「所属」（個人・会社・顧客など）、「種類」（開発・調査・コンテンツなど）、「実行環境」（claude-code・codex・cursor）を持たせ、一覧のバッジと絞り込みで見分けられるようにする仕組みです。`classify.py` がこのフォルダに入っています。使わなければ、今までどおりの表示です。**ビューアは分類を読むだけです。** 書き込みは `classify.py` を直接実行したときだけです。
+各 Project に「所属」（個人・会社・顧客など）、「種類」（開発・調査・コンテンツなど）、「実行環境」（claude-code・codex・cursor・local-llm）を持たせ、一覧のバッジと絞り込みで見分けられるようにする仕組みです。`classify.py` がこのフォルダに入っています。使わなければ、今までどおりの表示です。**ビューアは分類を読むだけです。** 書き込みは `classify.py` を直接実行したときだけです。
 
 **どこに書かれるか**
 
@@ -134,7 +155,8 @@ python3 .claude/db/business_registry.py link L-0000 "合成の業務A" --yes
 classification:
   affiliation: private      # 所属（語彙のキー）
   kind: dev                 # 種類（語彙のキー）
-  executor: claude-code     # この Layer を作った環境: claude-code / codex / cursor
+  executor: claude-code     # この Layer を作った環境: claude-code / codex / cursor / local-llm
+  content_handling: local-only  # 任意。中身を手元の LLM だけに扱わせる案件に付ける
 ```
 
 ```yaml
@@ -145,7 +167,11 @@ classification:
 ```
 
 - Registry（`ai_plc.db`）では、`project_classification`（Project ごと）と `task_execution`（タスクごと）という**別の表**に写します。projects / tasks の表の列は変えません
-- この公開版では、core のスキル（`/01-collection`・`/04-operation`）は分類を自動では書きません。intent.yaml に手で書くか、下の `classify.py suggest` → `apply` で付けます
+- core のスキルが書くのは一部だけです。`/01-collection` は所属（`affiliation`）と中身の扱い（`content_handling`）を要るときだけ intent.yaml に書き、`/04-operation` は実行したタスクに `executed_by` を書きます。種類（`kind`）と `executor` は書きません。足りない分は、intent.yaml に手で書くか、下の `classify.py suggest` → `apply` で付けます。Registry への写しは、下の `classify.py sync` で行います
+
+- 実行環境（`executor`・`executed_by`）の `local-llm` は、手元で動かす LLM です
+- `content_handling: local-only` は、中身を手元の LLM だけに扱わせる案件に付ける印です（書かなければ指定なし）。見分けるための印で、これだけでは読み取りを防げません。子の案件へ自動では伝わらないので、親に付けたら子にも書きます。子に無いまま `sync` すると、写さずに知らせます
+- v2.8.0 までに作った DB は、`classify.py migrate --yes` で表を新しい形に作り直してから使います（行は残ります）
 
 **語彙ファイル**
 
@@ -213,7 +239,7 @@ python3 -c "import sqlite3; s=sqlite3.connect('.claude/db/ai_plc.db'); d=sqlite3
 **ビューアでの見え方**
 
 - 一覧の3行目に、所属・種類・実行環境のバッジが出ます。上の欄で絞り込めます。実行環境は、Layer の executor とタスクの executed_by のどれかに一致すれば表示されます。「未設定」も選べます
-- 詳細に「分類」の行と、タスク表の「実行環境」の列が出ます
+- 詳細に「分類」の行（`content_handling` があれば「中身の扱い」も）と、タスク表の「実行環境」の列が出ます
 - 分類の表か classify.py が無ければ、分類は表示しません
 
 ## セキュリティ
@@ -248,7 +274,7 @@ checkout のルートで実行します（インストールはされません�
 python3 -m unittest discover -s experimental/registry-viewer/tests
 ```
 
-- 画面の並べ替え・伏せ方のテストは `node` があるときだけ動きます（無ければ skip）
+- 画面の並べ替え・伏せ方・状態ごとの列のテストは `node` があるときだけ動きます（無ければ skip）
 - v1.14.0 までのスキーマには cancelled が無いので、その組み合わせの中止のテスト1件は skip になります
 - 別の場所の status_audit・init_db.py・business_registry.py で試すときは、`AIPLC_STATUS_AUDIT`・`AIPLC_CORE_INIT_DB`（今の init_db.py）・`AIPLC_INIT_DB`（v1.14.0 までの init_db.py）・`AIPLC_BUSINESS_REGISTRY` で指定します
 - checkout の上のフォルダに AI-PLC のプロジェクト（`.claude/db/ai_plc.db`）があると、そのプロジェクトの status_audit を先に使います（DB は開きません）

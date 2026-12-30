@@ -63,3 +63,26 @@ da47cfc5b9ccce9bf7288b9a042f63704f8217c60fd3376f5093b89a99ea28c3  .claude/ai-plc
 1b1736b7ab57188b0ca4c832d67583a7760285bb35ce87a853661de023406f5e  .claude/ai-plc-jev/scripts/jev_prompt_hook.py
 8abd445a13bb90727172550671d2ede7b446156f2222142f0dc779f4dc43297b  .claude/ai-plc-jev/scripts/jev_redact_extra.example.txt
 0cc51b603f23542213266dd7b2dbabfe2b88fb4e93bc7e979d349463d80c635a  .claude/ai-plc-jev/scripts/jev_regression_rank.py
+
+# 1.12.0-exp.2 (18 files)
+ed4a267176526a4ed43c56f972b495f1d44aa0deacc7eff34dec871f98dec953  .claude/skills/ai-plc-jev/01-collection-jev/SKILL.md
+caf5196b9235cd63bb0fb92e867e546d2992bd20dca70c8f31e1ee69cb0d9c7a  .claude/skills/ai-plc-jev/02-inception-jev/SKILL.md
+74ffc2a3a589812de1e76fb78d6942c97ac382276dd3b4aa07860316e8cc9cdc  .claude/skills/ai-plc-jev/03-construction-jev/SKILL.md
+fbc5844b66a8041007d3ef950b786db9dd5026d348dc4feca811d20e2570da88  .claude/skills/ai-plc-jev/04-operation-jev/SKILL.md
+4cdfe7f33a6da238de6f7869a1f645e25e803a5205fdd493f7721e5353bd0b33  .claude/skills/ai-plc-jev/README.md
+5d1a726c7d3bccdfea07f568adf4a8d7364827fe21af912bd8eb3346b12a8c6c  .claude/commands/01-collection-jev.md
+bb4926e492f85fd80c2bf4866ccc6412a7ab5b2438ba4ad39c2c388168f434de  .claude/commands/02-inception-jev.md
+2ef3589c7847e682e138ea0d4d8d20505aa0fe2e974f8f1e0b680a88f3bc33a5  .claude/commands/03-construction-jev.md
+ccdcc03f761b78a40325c28c6f27f0561f17605ed6b9c4f12fb482e7c36d01d2  .claude/commands/04-operation-jev.md
+d663cce8bf2893576de1b6db7623ebe35d4adb5d2338b016e7bdb033cbd31e1f  .claude/ai-plc-jev/scripts/README_jev.md
+2e60002bd8a907c19a1e20aab476d7d7a0c6bd142d32091f69146c6232afe7ef  .claude/ai-plc-jev/scripts/README_status_audit.md
+eb220c5e7bbedfe0b19156d310f6ed1d7f53e5e9128ff2d6a73eb296284414c3  .claude/ai-plc-jev/scripts/aiplc_status_audit.py
+d636bdea9cd1111fe698470ca6e3fddf7a92037388a4294a1af815b95dc16b6d  .claude/ai-plc-jev/scripts/jev_bt_monitor.py
+bd278c23abd90efab3d906efa0d4056774b8fb98de529216bf5ca03cb5394351  .claude/ai-plc-jev/scripts/jev_client.py
+da47cfc5b9ccce9bf7288b9a042f63704f8217c60fd3376f5093b89a99ea28c3  .claude/ai-plc-jev/scripts/jev_coverage_check.py
+1b1736b7ab57188b0ca4c832d67583a7760285bb35ce87a853661de023406f5e  .claude/ai-plc-jev/scripts/jev_prompt_hook.py
+8abd445a13bb90727172550671d2ede7b446156f2222142f0dc779f4dc43297b  .claude/ai-plc-jev/scripts/jev_redact_extra.example.txt
+0cc51b603f23542213266dd7b2dbabfe2b88fb4e93bc7e979d349463d80c635a  .claude/ai-plc-jev/scripts/jev_regression_rank.py
+
+# 1.12.0-exp.2, contents shipped with earlier core releases (1 files)
+977eb91f87293cfb182d93921ce6b9cba40c2bd84e9ce0c4ef4a352f444787ab  .claude/ai-plc-jev/scripts/README_status_audit.md

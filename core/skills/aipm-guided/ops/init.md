@@ -28,7 +28,8 @@
 
 1. `init.status` を呼び、状態と次の一手を本人に見せる。返った次のコマンドは、本人が貼って実行する
 2. 方式の選択は、本人の回答（受領記録）でだけ intent に書かれる。AI が代わりに選ばない
-3. 今までの成果を19文書に取り込むときは document_based のコースを使う。persona・validation の本人の決定が要る（コースの決まり）。既存の Task・成果は書き換えない
+3. Re-Collection の Phase 7.5 で箱が初期化される。YamlViewer を入れてあれば、箱を画面で見る案内がそこで出る（01-collection Phase 7.5 の「YamlViewer（任意）」）
+4. 今までの成果を19文書に取り込むときは document_based のコースを使う。persona・validation の本人の決定が要る（コースの決まり）。既存の Task・成果は書き換えない
 
 ## 守ること
 

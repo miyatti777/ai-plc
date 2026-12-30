@@ -33,6 +33,38 @@ def make_box(root: Path, form: str) -> Path:
     return layer
 
 
+# 質問票の見本（aipm-guided のテスト test_registers_v7_questions.py の sample() と同じ形・同じ期待値。架空のパン屋の例）
+Q_HYP = """hypotheses:
+- {id: H1, kind: problem, claim: 取り置きの電話が仕込みの時間に集中している, status: unknown}
+- {id: H2, kind: opportunity, claim: 常連客は前日の夜に頼めるなら使う, status: unknown}
+- {id: H3, kind: solution, claim: 入力が1日5分以内なら続けて使う, status: unknown}
+- {id: H4, kind: opportunity, claim: 個人経営のパン屋は市内に50店以上ある, status: unknown}
+- {id: H5, kind: problem, claim: 廃棄が取り置きの少ない曜日に偏っている, status: unknown}
+"""
+Q_SHEET = """questions:
+- {id: Q1, text: 架空の質問1, keep: keep, hypothesis_ids: [H1], owner_reason: 最初に決めたいので残す, decided_on: 2026-11-28}
+- {id: Q2, text: 架空の質問2, keep: keep, hypothesis_ids: [H2], owner_reason: 聞いてみないと分からない, decided_on: 2026-11-28}
+- {id: Q3, text: 架空の質問3, keep: keep, hypothesis_ids: [H3]}
+- {id: Q4, text: 架空の質問4, keep: undecided, hypothesis_ids: [H1, H3]}
+- {id: Q5, text: 架空の質問5, keep: undecided}
+- {id: Q6, text: 架空の質問6, keep: drop, hypothesis_ids: [H3], owner_reason: 初回の面談では早い, decided_on: 2026-11-28}
+uncovered_hypotheses:
+- {hypothesis_id: H4, note: 名簿で数えられるので聞かない}
+"""
+# 試作のシートの見本（aipm-guided のテスト test_registers_v8_mvps.py の sample() と同じ形・同じ期待値）
+M_SHEET = """mvps:
+- {id: MV1, name: 紙の予約票で手動の受付, status: built, order: 1, hypothesis_ids: [H1, H2], summary: 1店で2週間, shows: 電話が減るか, not_shows: 店側の入力の手間}
+- {id: MV2, name: 前日の夜に頼める受付フォーム, status: planned, order: 2, hypothesis_ids: [H2]}
+- {id: MV3, name: 予約ページの見た目だけの試作, status: idea, order: 3}
+- {id: MV4, name: 売れ残りの通知, status: dropped, hypothesis_ids: [H5], note: 初回の範囲から外した}
+hypothesis_notes:
+- {hypothesis_id: H1, shows: 電話の件数が減るかが分かる, not_shows: ほかの店でも同じかは分からない}
+- {hypothesis_id: H2, shows: 前日の夜の依頼の数が分かる}
+untested_hypotheses:
+- {hypothesis_id: H4, note: 名簿で数えられるので試作では試さない}
+"""
+
+
 def touch_later(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
     st = path.stat()
@@ -121,6 +153,112 @@ class ServerTest(unittest.TestCase):
         st, body = self.get(f"/api/state?i={idx}"); self.assertEqual(st, 200)
         f = json.loads(body)["files"]["context"]
         self.assertTrue(f["error"]); self.assertEqual(f["data"]["history"]["2026-10-28"], "x")  # 最後の正常な状態
+
+    def test_stakeholders_sheet_is_read_when_the_box_has_one(self):
+        """registers 契約 v5: stakeholders.yaml がある箱では行を返し、無い箱では exists が False のまま（タブが出ない）。"""
+        st, body = self.get("/api/list"); items = json.loads(body)["items"]
+        idx = next(i["index"] for i in items if i["origin"] == "flow" and i["form"] == "sheets")
+        _, body = self.get(f"/api/state?i={idx}"); f = json.loads(body)["files"]["stakeholders"]
+        self.assertFalse(f["exists"]); self.assertEqual(f["rows"], [])   # 無い箱では、画面がこのタブを出さない
+        touch_later(self.sheets / "Sheets" / "stakeholders.yaml",
+                    "stakeholders:\n- {id: S1, name: 架空 太郎, role: 決裁者, status: active, organization: 架空商事, influence: high, updated_on: '2026-11-29'}\n")
+        _, body = self.get(f"/api/state?i={idx}"); f = json.loads(body)["files"]["stakeholders"]
+        self.assertTrue(f["exists"]); self.assertIsNone(f["error"])
+        self.assertEqual([(r["id"], r["name"], r["role"]) for r in f["rows"]], [("S1", "架空 太郎", "決裁者")])
+
+    def test_question_sheet_tab_and_cross_check(self):
+        """質問票（契約にあるもの・横に添えたもの。同じ場所・同じ名前）を箱のタブとして読み、照合の結果を添える。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); layer = make_box(root, "sheets"); reg = layer / "Sheets"
+            st = server.Source(0, layer, root, "path").state()
+            self.assertFalse(st["files"]["questions"]["exists"]); self.assertNotIn("coverage", st["files"]["questions"])   # 質問票の無い箱: 照合は添えない
+            (reg / "hypotheses.yaml").write_text(Q_HYP, encoding="utf-8"); (reg / "questions.yaml").write_text(Q_SHEET, encoding="utf-8")
+            (reg / "questions_sheet.yaml").write_text("kind: aipm_questions_sheet\n", encoding="utf-8")   # 横に添えたときの記録。タブにはしない
+            st = server.Source(0, layer, root, "path").state(); q = st["files"]["questions"]
+            self.assertTrue(q["exists"]); self.assertEqual([r["id"] for r in q["rows"]], ["Q1", "Q2", "Q3", "Q4", "Q5", "Q6"])
+            self.assertEqual(q["rows"][0]["decided_on"], "2026-11-28"); self.assertNotIn("questions_sheet", st["files"])
+            cov = q["coverage"]
+            self.assertEqual((cov["unlinked_questions"], cov["hypotheses_without_question"], [u["hypothesis_id"] for u in cov["hypotheses_skipped"]], cov["conflicts"], cov["undecided_questions"]),
+                             (["Q5"], ["H5"], ["H4"], [], ["Q3", "Q4", "Q5"]))   # 見本の期待値（aipm-guided のテストと同じ）
+            self.assertEqual(cov["questions_by_hypothesis"], {"H1": ["Q1", "Q4"], "H2": ["Q2"], "H3": ["Q3", "Q4"], "H4": [], "H5": []})   # 外した Q6 は H3 を聞く質問に数えない
+            self.assertEqual(cov["hypotheses_skipped"][0]["note"], "名簿で数えられるので聞かない")
+            json.dumps(st)   # 返却は JSON にできる（引用符なしの日付も文字になっている）
+            touch_later(reg / "questions.yaml", "questions: {Q1: x}\n")   # 形の違う質問票: エラーを出し、照合は添えない（全部の仮説が「質問なし」に見えないように）
+            q = server.Source(0, layer, root, "path").state()["files"]["questions"]
+            self.assertTrue(q["error"]); self.assertNotIn("coverage", q)
+
+    def test_mvp_sheet_tab_and_cross_check(self):
+        """試作のシート（契約にあるもの・横に添えたもの。同じ場所・同じ名前）を箱のタブとして読み、照合の結果を添える。"""
+        pick = lambda c: (c["unlinked_mvps"], c["hypotheses_without_mvp"], c["hypotheses_unchecked"], c["hypotheses_decided_unchecked"], c["conflicts"], c["question_sheet"])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); layer = make_box(root, "sheets"); reg = layer / "Sheets"
+            st = server.Source(0, layer, root, "path").state()
+            self.assertFalse(st["files"]["mvps"]["exists"]); self.assertNotIn("coverage", st["files"]["mvps"])   # 試作のシートの無い箱: 照合は添えない
+            (reg / "hypotheses.yaml").write_text(Q_HYP, encoding="utf-8"); (reg / "mvps.yaml").write_text(M_SHEET, encoding="utf-8")
+            (reg / "mvps_sheet.yaml").write_text("kind: aipm_mvps_sheet\n", encoding="utf-8")   # 横に添えたときの記録。タブにはしない
+            st = server.Source(0, layer, root, "path").state(); m = st["files"]["mvps"]
+            self.assertTrue(m["exists"]); self.assertEqual([r["id"] for r in m["rows"]], ["MV1", "MV2", "MV3", "MV4"]); self.assertNotIn("mvps_sheet", st["files"])
+            self.assertEqual(pick(m["coverage"]), (["MV3"], ["H3", "H5"], ["H3", "H5"], ["H4"], [], "none"))   # 質問票の無い箱
+            self.assertNotIn("coverage", st["files"]["questions"])   # 質問票の側の返却は今までと同じ
+            (reg / "questions.yaml").write_text(Q_SHEET, encoding="utf-8")
+            st = server.Source(0, layer, root, "path").state(); cov = st["files"]["mvps"]["coverage"]
+            self.assertEqual(pick(cov), (["MV3"], ["H3", "H5"], ["H5"], ["H4"], [], "ok"))   # 見本の期待値（aipm-guided のテストと同じ）
+            self.assertEqual(cov["by_hypothesis"], {"H1": {"mvps": ["MV1"], "questions": ["Q1", "Q4"], "untested": False}, "H2": {"mvps": ["MV1", "MV2"], "questions": ["Q2"], "untested": False},
+                                                    "H3": {"mvps": [], "questions": ["Q3", "Q4"], "untested": False}, "H4": {"mvps": [], "questions": [], "untested": True},
+                                                    "H5": {"mvps": [], "questions": [], "untested": False}})   # やめた MV4 は H5 を試す試作に数えない
+            self.assertEqual(cov["hypotheses_per_mvp"], {"MV1": 2, "MV2": 1, "MV3": 0})
+            self.assertEqual(cov["untested"], [{"hypothesis_id": "H4", "note": "名簿で数えられるので試作では試さない"}])
+            self.assertEqual(cov["notes"], {"H1": {"shows": "電話の件数が減るかが分かる", "not_shows": "ほかの店でも同じかは分からない"}, "H2": {"shows": "前日の夜の依頼の数が分かる"}})
+            self.assertEqual(st["files"]["questions"]["coverage"]["hypotheses_without_question"], ["H5"])   # 質問票の照合は変わらない
+            json.dumps(st)
+            touch_later(reg / "questions.yaml", "questions: {Q1: x}\n")   # 読めない質問票: 質問も「質問を置かない」も0件として数え、確かめないと決めた仮説は出さない
+            cov = server.Source(0, layer, root, "path").state()["files"]["mvps"]["coverage"]
+            self.assertEqual(pick(cov), (["MV3"], ["H3", "H5"], ["H3", "H4", "H5"], [], [], "unreadable"))
+            touch_later(reg / "questions.yaml", Q_SHEET + "x: 1\n")   # 知らない欄があっても、questions が一覧なら読めたと数える
+            self.assertEqual(pick(server.Source(0, layer, root, "path").state()["files"]["mvps"]["coverage"])[2:], (["H5"], ["H4"], [], "ok"))
+            touch_later(reg / "questions.yaml", Q_SHEET.replace("uncovered_hypotheses:", "- x\nuncovered_hypotheses:"))   # mapping でない行が混じる: タブには注意が出るが、試作の照合は読めたと数える（aipm-guided と同じ）
+            st = server.Source(0, layer, root, "path").state()
+            self.assertTrue(st["files"]["questions"]["error"]); self.assertEqual(pick(st["files"]["mvps"]["coverage"])[2:], (["H5"], ["H4"], [], "ok"))
+            touch_later(reg / "questions.yaml", "")   # 空の質問票は読めない側
+            self.assertEqual(pick(server.Source(0, layer, root, "path").state()["files"]["mvps"]["coverage"])[2:], (["H3", "H4", "H5"], [], [], "unreadable"))
+            (reg / "questions.yaml").unlink()   # 質問票の無い箱に戻す
+            self.assertEqual(pick(server.Source(0, layer, root, "path").state()["files"]["mvps"]["coverage"])[2:], (["H3", "H5"], ["H4"], [], "none"))
+            (reg / "questions_sheet.yaml").write_text("kind: aipm_questions_sheet\n", encoding="utf-8")   # 横に添えた記録があるのにファイルが無い: あるはずの質問票を読めない
+            self.assertEqual(pick(server.Source(0, layer, root, "path").state()["files"]["mvps"]["coverage"])[2:], (["H3", "H4", "H5"], [], [], "unreadable"))
+            (reg / "questions_sheet.yaml").unlink()
+            fc = reg / "format_contract.yaml"; kept = fc.read_text(encoding="utf-8") if fc.is_file() else None
+            for version, want in ((6, "none"), (7, "unreadable"), (8, "unreadable")):   # 箱の契約が v7 以降なら、質問票はあるはず
+                fc.write_text(f"registers_contract_version: {version}\n", encoding="utf-8")
+                self.assertEqual(server.Source(0, layer, root, "path").state()["files"]["mvps"]["coverage"]["question_sheet"], want, version)
+            fc.unlink() if kept is None else fc.write_text(kept, encoding="utf-8")
+            touch_later(reg / "mvps.yaml", "mvps: {MV1: x}\n")   # 形の違う試作のシート: エラーを出し、照合は添えない
+            m = server.Source(0, layer, root, "path").state()["files"]["mvps"]
+            self.assertTrue(m["error"]); self.assertNotIn("coverage", m)
+
+    def test_mvp_cross_check_edges(self):
+        hyps = [{"id": "H1", "status": "supported"}, {"id": "H2", "status": "not_supported"}, {"id": "H3", "status": "structurally_supported"}, {"id": "H4"}, {"id": "H5"}, "x", {"claim": "番号なし"}]
+        rows = [{"id": "MV1", "status": "idea", "hypothesis_ids": ["H1", "H1"]}, {"id": "MV2", "status": "dropped", "hypothesis_ids": ["H4"]}, {"id": "MV3", "status": "built", "hypothesis_ids": "H3"}, "x", {"name": "番号なし"}]
+        cov = server.mvp_coverage(hyps, rows, [{"hypothesis_id": "H2", "note": "x"}, {"hypothesis_id": "H1", "note": 5}, {"id": "H4"}, "x"], [{"hypothesis_id": "H4", "shows": "s", "note": ["x"]}, "x"], None, "none")
+        self.assertEqual(cov["hypotheses_without_mvp"], ["H3", "H4", "H5"])   # 判定が済んだ仮説は挙げない。構造上の支持は挙げる
+        self.assertEqual((cov["hypotheses_unchecked"], cov["hypotheses_decided_unchecked"]), (["H3", "H4", "H5"], []))
+        self.assertEqual(cov["conflicts"], [{"hypothesis_id": "H1", "mvps": ["MV1"]}])   # 食い違いには判定が済んだ仮説も入れる。やめた MV2 は数えない
+        self.assertEqual((cov["unlinked_mvps"], cov["hypotheses_per_mvp"]), (["MV3"], {"MV1": 1, "MV3": 0}))   # 一覧でない hypothesis_ids は「仮説なし」。同じ番号の重複は1つに数える
+        self.assertEqual(cov["untested"], [{"hypothesis_id": "H2", "note": "x"}, {"hypothesis_id": "H1", "note": None}]); self.assertEqual(cov["notes"], {"H4": {"shows": "s"}})
+        q = {"questions_by_hypothesis": {"H5": ["Q1"]}, "hypotheses_skipped": [{"hypothesis_id": "H4", "note": "聞かない"}]}
+        unt = [{"hypothesis_id": "H4", "note": "試さない"}, {"hypothesis_id": "H3", "note": "試さない"}]
+        ok = server.mvp_coverage(hyps, [], unt, None, q, "ok")
+        self.assertEqual((ok["hypotheses_unchecked"], ok["hypotheses_decided_unchecked"], ok["by_hypothesis"]["H5"]["questions"]), (["H3"], ["H4"], ["Q1"]))   # H3 は質問票の側で「質問を置かない」と決めていない
+        bad = server.mvp_coverage(hyps, [], unt, None, q, "unreadable")
+        self.assertEqual((bad["hypotheses_unchecked"], bad["hypotheses_decided_unchecked"], bad["by_hypothesis"]["H5"]["questions"]), (["H3", "H4", "H5"], [], []))
+
+    def test_question_cross_check_edges(self):
+        cov = server.question_coverage([{"id": "H1", "status": "supported"}, {"id": "H2", "status": "not_supported"}, {"id": "H3", "status": "structurally_supported"}, {"id": "H4"}],
+                                       [{"id": "Q1", "keep": "keep", "hypothesis_ids": ["H4"], "owner_reason": " "}, {"id": "Q2", "keep": "undecided", "hypothesis_ids": "H3", "owner_reason": "決めかねる"}, "x", {"text": "番号なし"}],
+                                       [{"hypothesis_id": "H4", "note": "聞かない"}, {"id": "H1"}, "x"])
+        self.assertEqual(cov["hypotheses_without_question"], ["H3"])   # 判定が済んだ仮説は挙げない。構造上の支持は挙げる
+        self.assertEqual(cov["conflicts"], [{"hypothesis_id": "H4", "questions": ["Q1"]}]); self.assertEqual(cov["unlinked_questions"], ["Q2"])   # 一覧でない hypothesis_ids はつながりなし
+        self.assertEqual(cov["undecided_questions"], ["Q1", "Q2"])   # 空白だけの理由・未定のままの理由は確定に数えない
+        self.assertEqual(server.question_coverage([], [], None)["questions_by_hypothesis"], {})
 
     def test_same_mtime_fix_is_reread_while_in_error(self):
         st, body = self.get("/api/list"); items = json.loads(body)["items"]

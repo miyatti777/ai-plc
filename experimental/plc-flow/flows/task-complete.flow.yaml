@@ -1,0 +1,23 @@
+# 対象 Layer の backlog の該当タスクを completed にする。成果物の検証が済んだ後に使う（このフローは検証をしない）。
+# 実行時は --layer に対象 Layer を指定すること（台帳が対象 Layer の Documents に付く）。
+# result は完了メモ。書かない場合は空文字を渡す。
+name: task-complete
+description: "対象 Layer の backlog の該当タスクを completed にする（書いた後に読み戻して確かめる）"
+inputs:
+  layer: {type: string, required: true}
+  task: {type: string, required: true}
+  result: {type: string, required: true}
+steps:
+  - id: check
+    type: script
+    name: "対象タスクの実在と現在の状態を確認"
+    run: ["python3", "tools/plc-flow/scripts/complete_task.py", "check", "--backlog", "${inputs.layer}/backlog.yaml", "--task", "${inputs.task}"]
+  - id: apply
+    type: script
+    name: "status を completed にし、completed_at と result を書く"
+    when: "${steps.check.output.status} != 'completed'"
+    run: ["python3", "tools/plc-flow/scripts/complete_task.py", "apply", "--backlog", "${inputs.layer}/backlog.yaml", "--task", "${inputs.task}", "--result", "${inputs.result}"]
+  - id: verify
+    type: script
+    name: "読み戻して completed と completed_at を確認"
+    run: ["python3", "tools/plc-flow/scripts/complete_task.py", "verify", "--backlog", "${inputs.layer}/backlog.yaml", "--task", "${inputs.task}"]

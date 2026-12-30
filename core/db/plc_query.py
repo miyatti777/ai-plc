@@ -14,6 +14,9 @@ Usage:
     python3 .claude/db/plc_query.py someday              # ストック一覧（planned・登録日順）
     python3 .claude/db/plc_query.py someday-start <S-ID> # ストックを着手済みにし Collection 起動プロンプトを出す
     python3 .claude/db/plc_query.py someday-revert <S-ID> # 着手を取り消してストックに戻す
+    python3 .claude/db/plc_query.py classification [Scope ID]  # 分類（所属・種類・実行環境・中身の扱い）の一覧
+    python3 .claude/db/plc_query.py quick <add|done|drop|update|list|show|check|init> ...
+                                    # Layer を作らない軽い頼みごと（既定では切ってある。README_quick.md）
 
 タスクの正は各 Layer の backlog.yaml。tasks テーブルは古い写しで、凍結中
 （`python3 .claude/db/sync.py tasks-sync --status`）は読みも書きもしない。
@@ -45,6 +48,19 @@ def _sibling_aiplc_paths():
     return module
 
 
+def _sibling(name):
+    """隣の <name>.py。無い単体コピーでは None（その機能だけ使えない）"""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
+    if not os.path.isfile(path):
+        return None
+    spec = importlib.util.spec_from_file_location("_%s_sibling" % name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+scope_ids = _sibling("scope_ids")
+quick_items = _sibling("quick_items")
 aiplc_paths = _sibling_aiplc_paths()  # DB の場所（AIPLC_DB → config → git-common-dir → ここ）
 
 # Project root: <root>/.claude/db/plc_query.py (or .cursor/db/) -> two levels up.
@@ -64,6 +80,7 @@ READ_SQL = ("SELECT", "WITH", "EXPLAIN")  # sql のうち、これで始まる�
 _LEADING_COMMENTS = re.compile(r"\A(?:\s+|--[^\n]*(?:\n|\Z)|/\*.*?\*/)*", re.S)
 SYNC_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sync.py")
 SYNC = None  # sync.py module (shared Identity resolver); tests may inject one
+QUICK_ROOT = BASE  # quick の設定（.ai-plc/config.yaml）と Flow のあるフォルダ; tests may inject one
 SKIP_DIRS = {"node_modules", "Documents", "__pycache__", "venv"}
 
 
@@ -213,6 +230,24 @@ def cmd_active(conn):
     print_table(rows)
 
 
+def cmd_classification(conn, scope_filter=None):
+    """分類の一覧（読むだけ）。所属・種類はキーのまま出す。書くのは classify.py（Registry ビューアに入っている）"""
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                        "AND name='project_classification'").fetchone():
+        print("分類の表がありません（使うときは Registry ビューアの classify.py migrate --yes で作ります）")
+        return
+    columns = {r[1] for r in conn.execute("PRAGMA table_info(project_classification)")}
+    content = "c.content_handling" if "content_handling" in columns else "NULL"  # 作り直す前の DB でも読めるように
+    print_table(conn.execute(f"""
+        SELECT p.scope_id, p.name, p.status, c.affiliation, c.kind, c.executor,
+               {content} AS content_handling,
+               (SELECT group_concat(DISTINCT e.executed_by) FROM task_execution e
+                WHERE e.scope_id = p.scope_id) AS task_executors
+        FROM projects p LEFT JOIN project_classification c ON c.scope_id = p.scope_id
+        WHERE ? IS NULL OR p.scope_id = ? ORDER BY p.scope_id
+    """, (scope_filter, scope_filter)).fetchall())
+
+
 def cmd_dashboard(conn):
     print("=" * 60)
     print("AI-PLC Dashboard")
@@ -227,6 +262,10 @@ def cmd_dashboard(conn):
         FROM projects
     """).fetchone()
     print(f"\nProjects: {stats['total']} total / {stats['active']} active / {stats['done']} done / {stats['paused']} paused")
+    quick_line = (quick_items.dashboard_line(conn, quick_items.load_config(QUICK_ROOT), _now().date())
+                  if quick_items else None)
+    if quick_line:
+        print(quick_line)
 
     if _tasks_frozen(conn):
         print("Tasks: frozen (backlog.yaml is the source — `plc_query.py tasks <scope_id>`)")
@@ -674,6 +713,43 @@ def cmd_someday_revert(conn, args):
     return 0
 
 
+def _now():
+    """今の時刻（時刻帯つき）。id_allocation.timezone があればその時刻帯"""
+    name = aiplc_paths.load_config(QUICK_ROOT).get("timezone") if aiplc_paths else None
+    if name:
+        try:
+            from zoneinfo import ZoneInfo
+            return datetime.datetime.now(ZoneInfo(str(name)))
+        except Exception:  # noqa: BLE001 - 知らない時刻帯・tzdata が無い
+            print(f"[WARN] id_allocation.timezone={name!r} を使えないので、この機械の時刻にします",
+                  file=sys.stderr)
+    return datetime.datetime.now().astimezone()
+
+
+def cmd_quick(args):
+    """quick（軽い頼みごとの置き場）。処理は quick_items.py、ここは DB の場所・時刻・止め方を渡すだけ"""
+    if quick_items is None or scope_ids is None:
+        return _blocked("QUICK_MISSING", "quick needs quick_items.py and scope_ids.py next to plc_query.py", 3)
+    conn = None
+    try:
+        cfg = quick_items.load_config(QUICK_ROOT)
+        code = quick_items.unavailable(args, cfg)
+        if code is not None:  # 使い方・切ってある: DB を開かない
+            return code
+        blocked = _check_db_path(quick_items.is_write(args))
+        if blocked:
+            return blocked
+        conn = get_conn()
+        return quick_items.run(quick_items.Context(
+            conn, scope_ids, cfg, QUICK_ROOT, _now, print_table=print_table, db_path=DB_PATH,
+            err=lambda msg: print(msg, file=sys.stderr)), args)
+    except quick_items.QuickError as exc:
+        return _blocked(exc.code, exc.message, exc.exit_code)
+    finally:
+        if conn is not None:
+            conn.close()
+
+
 def _check_db_path(writes):
     """`.ai-plc/config.yaml` の id_allocation.mode が local-db か git-ref のときだけ確かめる: 書き込みなら
     check_write（決まった DB が worktree の中の写しなら DB_NOT_MAIN で 3 を返す）、読むだけなら警告だけ。
@@ -700,6 +776,8 @@ def main(argv=None):
         return
 
     cmd = argv[1]
+    if cmd == "quick":
+        return cmd_quick(argv[2:])
     writes = cmd in WRITE_COMMANDS or (
         cmd == "sql" and len(argv) > 2 and not _looks_read_only(argv[2]))
     blocked = _check_db_path(writes)
@@ -715,6 +793,8 @@ def main(argv=None):
         cmd_tasks(conn, scope)
     elif cmd == "active":
         cmd_active(conn)
+    elif cmd == "classification":
+        cmd_classification(conn, argv[2] if len(argv) > 2 else None)
     elif cmd == "dashboard":
         cmd_dashboard(conn)
     elif cmd == "sql":

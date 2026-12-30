@@ -2126,8 +2126,8 @@ class IdentityV2ReconciliationAuditTest(unittest.TestCase):
             "approved_by": "reviewer",
         }
         with (
-            # 本体ではこの試験は本番の DB を読み、行が無いのでローカル行の照合で 2 になる。公開版のリポジトリには
-            # ai_plc.db が無い（開けないと 3）ので、同じ結果（行が無い＝照合が合わない）を明示して本体と同じ道を通す
+            # 隣に本番の DB があれば、この試験はそれを読み、行が無いのでローカル行の照合で 2 になる。このリポジトリには
+            # ai_plc.db が無い（開けないと 3）ので、同じ結果（行が無い＝照合が合わない）を明示して同じ道を通す
             mock.patch.object(self.sync, "_local_rows_match_plan_scope", return_value=False),
             mock.patch.object(self.sync, "_revalidate_identity_plan_before_write", return_value=2),
             mock.patch.object(self.sync, "_open_write_conn") as open_write,

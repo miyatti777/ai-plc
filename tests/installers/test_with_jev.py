@@ -36,13 +36,13 @@ INSTALLER_FILES = ("install.sh", "install-cc.sh", "install-cursor.sh", "install-
                    "lib/ai_plc_safe_fs.py", "lib/ai_plc_multi_env.py")
 MODES = ("cc", "both", "all", "cursor", "codex")
 # Files that the installer started to distribute after BASELINE_REF, for every mode (v1.14.0: the
-# model-routing rule and two DB scripts; v2.0.0: aiplc_paths / business_registry / shared_stock). They are applied to the baseline installer too, so the
+# model-routing rule and two DB scripts; v2.0.0: aiplc_paths / business_registry / shared_stock; v2.9.0: the quick scripts and their README). They are applied to the baseline installer too, so the
 # comparison still isolates the effect of --with-jev instead of reporting these intended additions.
 INVENTORY_ADDITIONS = (
     ('("ai-plc-system.md", "ai-plc-session.md", "ai-plc-adaptive.md")',
      '("ai-plc-system.md", "ai-plc-session.md", "ai-plc-adaptive.md", "ai-plc-model-routing.md")'),
     ('("init_db.py", "plc_query.py", "sync.py", "README.md")',
-     '("init_db.py", "plc_query.py", "sync.py", "README.md", "project_lifecycle.py", "plc_explain.py",\n                         "aiplc_paths.py", "business_registry.py", "shared_stock.py")'),
+     '("init_db.py", "plc_query.py", "sync.py", "README.md", "project_lifecycle.py", "plc_explain.py",\n                         "aiplc_paths.py", "business_registry.py", "shared_stock.py",\n                         "quick_items.py", "scope_ids.py", "quick_catch.py", "README_quick.md")'),
 )
 JEV_VERSION = (REPO / "experimental/jev/VERSION").read_text().strip()
 # A package version newer than the current one (same core prefix, exp number + 98), so version bumps
@@ -56,6 +56,7 @@ JEV_FILES = sorted([
     ".claude/skills/ai-plc-jev/02-inception-jev/SKILL.md",
     ".claude/skills/ai-plc-jev/03-construction-jev/SKILL.md",
     ".claude/skills/ai-plc-jev/04-operation-jev/SKILL.md",
+    ".claude/skills/plc-jev-monitor/SKILL.md",
     ".claude/commands/01-collection-jev.md",
     ".claude/commands/02-inception-jev.md",
     ".claude/commands/03-construction-jev.md",
@@ -70,7 +71,7 @@ JEV_FILES = sorted([
     ".claude/ai-plc-jev/scripts/README_status_audit.md",
     ".claude/ai-plc-jev/scripts/jev_redact_extra.example.txt",
 ])
-JEV_DIRS = (".claude/ai-plc-jev", ".claude/skills/ai-plc-jev")
+JEV_DIRS = (".claude/ai-plc-jev", ".claude/skills/ai-plc-jev", ".claude/skills/plc-jev-monitor")
 STAMP = re.compile(r"\.bak\.[0-9]{8}T[0-9]{6}Z\.([0-9]+)")
 ONLY_CC_MESSAGE = "Claude Code"
 # The installer refuses symlinked path components (e.g. macOS /var -> /private/var), so use the real path.
@@ -274,7 +275,7 @@ class DefaultBehaviourUnchanged(unittest.TestCase):
 
 class WithJevInstall(unittest.TestCase):
 
-    def test_installs_18_files_and_records_package_version(self) -> None:
+    def test_installs_19_files_and_records_package_version(self) -> None:
         for mode in ("cc", "both", "all"):
             with self.subTest(mode=mode), target_repo() as root:
                 result = install(REPO, root, mode, "--with-jev")
@@ -282,7 +283,7 @@ class WithJevInstall(unittest.TestCase):
                 data = manifest(root)
                 jev = sorted(p for p, v in data["managed_files"].items() if v["component"] == "experimental_jev")
                 self.assertEqual(jev, JEV_FILES)
-                self.assertEqual(len(jev), 18)
+                self.assertEqual(len(jev), 19)
                 for rel in JEV_FILES:
                     self.assertTrue((root / rel).is_file(), rel)
                     self.assertEqual(data["managed_files"][rel]["owners"], ["cc"])
@@ -294,7 +295,7 @@ class WithJevInstall(unittest.TestCase):
                 self.assertEqual((root / ".ai-plc-version").read_text(), (REPO / ".ai-plc-version").read_text())
                 self.assertFalse((root / ".claude/ai-plc-jev/scripts/tests").exists())
 
-    def test_with_jev_is_default_plus_18_files(self) -> None:
+    def test_with_jev_is_default_plus_19_files(self) -> None:
         with target_repo() as plain, target_repo() as jev:
             self.assertEqual(install(REPO, plain, "cc").returncode, 0)
             self.assertEqual(install(REPO, jev, "cc", "--with-jev").returncode, 0)
@@ -778,7 +779,7 @@ multi.main(["install", "cc", "--target", target])
                 self.assertIn("[OK] experimental_jev: removed", result.stdout)
                 # only the package leftovers went away; every other file (tombstone if any) is untouched
                 self.assertEqual(normalized_tree(root), {k: v for k, v in before.items()
-                                                         if not k.startswith((".claude/ai-plc-jev/", ".claude/skills/ai-plc-jev/"))
+                                                         if not k.startswith(tuple(d + "/" for d in JEV_DIRS))
                                                          and not re.search(r"(^|/)0[1-4]-[a-z-]+-jev\.md", k)})
 
     def test_install_does_not_sweep_and_later_uninstall_does(self) -> None:

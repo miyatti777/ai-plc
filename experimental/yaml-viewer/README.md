@@ -1,4 +1,4 @@
-# experimental/yaml-viewer — YamlViewer（AI-PLC の YAML を読みやすく見る・アルファ版 0.3.0-alpha）
+# experimental/yaml-viewer — YamlViewer（AI-PLC の YAML を読みやすく見る・アルファ版 0.4.0-alpha）
 
 AI-PLC が出す YAML を、エディタの生の文字列ではなく「表＋札」で読むためのローカル専用・閲覧専用のビューアです。何も書きません。127.0.0.1 の中だけで動き、外に送りません。
 
@@ -23,11 +23,15 @@ cp -R experimental/yaml-viewer <プロジェクト>/tools/YamlViewer
 
 | 対象 | 見え方 |
 | --- | --- |
-| AIPM の箱の registers 5ファイル（仮説 hypotheses・論点 issues・WBS wbs・節目 roadmap・ToDo todo） | ファイルごとのタブ。列を絞った表（ID・題名・状態・優先・期限・担当）。行を押すと右に全欄の札（長文は折り返し、配列は箇条書き、日程の入れ子はそのまま） |
+| AIPM の箱の registers（仮説 hypotheses・論点 issues・WBS wbs・節目 roadmap・ToDo todo と、契約 v5 からのステークホルダー stakeholders、契約 v7 からの質問票 questions、契約 v8 からの試作 mvps。ファイルの無い箱ではそのタブは出ない） | ファイルごとのタブ。列を絞った表（ID・題名・状態・優先・期限・担当）。行を押すと右に全欄の札（長文は折り返し、配列は箇条書き、日程の入れ子はそのまま） |
+| 質問票（questions。契約 v7 の箱と、`add-questions` で横に添えた箱。質問票の無い箱ではタブを出さない） | 列は ID・質問・仮説（番号のリンクと、その仮説の主張）・どこで・残すか・本人の理由・決めた日。本人の理由が空の行は「未確定」、理由の無い「残す」「外す」は「残す（案）」「外す（案）」と出る。表の上に、絞り込みのボタン（すべて／残す／残す（案）／外す／外す（案）／未定／未確定。件数つき。0件の区分は出さない。「未確定」は本人がまだ決めていない行＝理由が空の行と、理由はあるが残すか外すかが未定の行）と、照合の1行（つながらない質問・質問の無い仮説・質問を置かないと決めた仮説・食い違い。番号はリンク）。質問票のある箱では、仮説のタブに「質問」の列（その仮説を聞く質問の番号）が出る |
+| 試作（mvps。契約 v8 の箱と、`add-mvps` で横に添えた箱。試作のシートの無い箱ではタブを出さない） | 上のボタンで2つの表を切り替える。「試作ごと」は ID・名前・状態（案／作ると決めた／作成中／できた／試し終えた／やめた）・順番・試す仮説（番号のリンクと、その仮説の主張）・分かること・分からないことで、作る順番の順に並ぶ。「仮説ごと」は箱の仮説の全部を1行ずつ出し、その仮説を試す試作・聞く質問（質問票を読めた箱だけ）・試作で分かること／分からないことを並べる（行は選べず、番号のリンクで飛ぶ）。表の上に、状態の絞り込みと照合の1行（どの仮説も試さない試作・試作でも質問でも確かめられない仮説・試作の無い仮説・確かめないと決めた仮説・食い違い。質問票の無い箱は「質問票なし」、読めない箱は「質問票を読めない」）。仮説のタブに「試作」の列が加わる。本文の中の MV1 などの番号も、その箱にある番号ならリンクになる。照合の決まりは aipm-guided の `mvps.py` と同じものをサーバが別に持ち、同じ見本と期待値を両方のテストに置いている |
 | 相互参照（todo の WBS・wbs の節目や依存・roadmap の WBS・論点の答え／親・出典の中の ID） | リンク。押すとそのファイルのタブに移って該当行を選ぶ。リンクにするのは今その箱にある ID だけ |
 | `[unknown]`・undecided・未記入 | 本文では薄い斜体、状態の札では点線の枠。本物の値の「未判定」「中止」は実線の枠（見分けがつく） |
 | 状態・種類・優先 | 日本語の札（未判定／支持／反証、未解決／解決、下書き／受入待ち／受入、最重要／高 など。語彙は `.claude/skills/aipm-guided/registers_contract.yaml`） |
 | Layer の intent・context・backlog（タブ「案件」「Context」「タスク」。箱のタブの右に仕切りで並ぶ） | 案件: Goal・成功条件・分類・業務所属・原要求。Context: 文書の名前と要約。タスク: ID・名前・状態・優先・依存・受入条件の数・実行時期・期限・成果物（行を押すと やること・受け入れ条件・結果）。進み具合の図は作らず、タスクの上の「BacklogLive で見る」で飛ぶ（8770。起動していないときは開けない） |
+
+> ⚠️ **関係者のシート（stakeholders）は、名前・立場・所属・連絡の取り方が伏せ字なしで出ます。** 画面を共有する・写真に撮る・ほかの人の前で開くときは、関係者のタブを開く前に確かめてください。
 
 箱の形は両方読めます: 新しい形 `<Layer>/Sheets/`、古い形 `<Layer>/Documents/aipm_project/registers/`。見る案件は画面の左上の「案件を選ぶ」で選びます（下の「案件を選ぶ」）。箱の無い Layer も一覧に出ます（タブは案件・Context・タスクだけ）。
 
@@ -77,7 +81,7 @@ python3 tools/YamlViewer/server.py
 箱でも Layer でもない YAML（設定ファイル・Documents の中のメモなど）を開くと、タブ「YAML」に Markdown 風で出ます: 最上位のキーが見出し、mapping は「キー: 値」の一覧、list は箇条書き、mapping の list は札（題名は title／name／id など最初の文字列。押すと開閉）、深い所は「N 件」「N 項目」で折りたたみ。ID のリンクや `[unknown]` の薄さは同じです。
 
 - ブラウザ／ターミナル: `python3 tools/YamlViewer/server.py --path <ファイル.yaml>`（箱・Layer のファイルを渡すと、その箱・Layer として開きそのタブが選ばれる）
-- 箱か Layer かの決め方: 開いたファイルが registers の5つ（hypotheses・issues・wbs・roadmap・todo）の1つで、隣に別の registers のファイルがある（または親が Layer の中の Sheets／registers）なら箱、intent・context・backlog の1つで隣に intent.yaml があれば Layer、それ以外（variables.yaml・Sheets/meta.yaml・Documents の中の YAML など）は汎用モード
+- 箱か Layer かの決め方: 開いたファイルが registers（hypotheses・questions・mvps・issues・wbs・roadmap・todo・stakeholders）の1つで、隣に別の registers のファイルがある（または親が Layer の中の Sheets／registers）なら箱、intent・context・backlog の1つで隣に intent.yaml があれば Layer、それ以外（variables.yaml・Sheets/meta.yaml・Documents の中の YAML など）は汎用モード
 - 大きい YAML: 札は 200 件ずつ「さらに表示」で出し、折りたたみの中身は開いたときに作る（8MB 超・要素 20 万超・深すぎるものは案内1行）。汎用モードでは絞り込みは使えない
 - `---` で区切った複数のドキュメント（k8s の manifest など）は一覧（1, 2, …）として出す。数値・真偽値のキーは文字（`1`・`true`）で出す（YAML の決まりで `1:` と `true:` は同じキーに重なり、片方しか残らない）。キーが多い mapping・長い list も 200〜500 ずつ「さらに表示」。ファイルを保存し直すと表示は作り直され、開いていた札は閉じる
 
@@ -85,10 +89,10 @@ python3 tools/YamlViewer/server.py
 
 | 道具 | 見るもの | かぶらない点 |
 | --- | --- | --- |
-| **YamlViewer（これ。ブラウザ／右ペイン）** | 箱の registers 5ファイル・Layer の intent/context/backlog を「読む」 | 書かない。図は作らない |
+| **YamlViewer（これ。ブラウザ／右ペイン）** | 箱の registers・Layer の intent/context/backlog を「読む」 | 書かない。図は作らない |
 | BacklogLive（`experimental/backlog-live`。コピー先は `tools/BacklogLive/`、8770） | backlog.yaml の進み具合を図（流れ・いま）で見る | backlog の図はこちら。YamlViewer の「タスク」のタブからリンクで飛ぶ |
 | Registry ビューア（`experimental/registry-viewer`、8765） | Registry DB の projects の一覧と詳細 | DB を見る道具。YAML のファイルは読まない |
-| registers への追記 | `pm-issue`・`pm-todo`・`pm-hypothesis`、保存した箱は `package.py` の改訂の操作 | 書くのはこちら。YamlViewer は読むだけ |
+| registers への追記 | `pm-issue`・`pm-todo`・`pm-hypothesis`・`pm-question`・`pm-mvp`・`pm-stakeholder`、WBS と ToDo をまとめて合わせるのは `pm-sheets`、保存した箱は `package.py` の改訂の操作 | 書くのはこちら。YamlViewer は読むだけ |
 
 ## 作法（守っていること）
 

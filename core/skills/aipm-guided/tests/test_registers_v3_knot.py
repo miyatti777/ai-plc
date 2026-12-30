@@ -100,9 +100,9 @@ class Knot(unittest.TestCase):
 
     def test_g_new_layer_is_latest(self):
         layer=self.layer('L3n');package.init(layer);saved=package.load(layer/'Sheets/format_contract.yaml')
-        self.assertEqual(saved['registers_contract_version'],4);self.assertTrue(saved['version'].endswith('+registers.4'))
+        self.assertEqual(saved['registers_contract_version'],8);self.assertTrue(saved['version'].endswith('+registers.8'))
         self.assertEqual(saved['registers_contract_sha256'],base.sha(METHOD/'registers_contract.yaml'))
-        latest=package.load(METHOD/'registers_contract.yaml');self.assertEqual((latest['version'],latest['contract_suffix']),(4,'+registers.4'))
+        latest=package.load(METHOD/'registers_contract.yaml');self.assertEqual((latest['version'],latest['contract_suffix']),(8,'+registers.8'))
 
 
 class MoveWithDayAndNote(unittest.TestCase):

@@ -5,7 +5,7 @@ description: 【実験版・Jev監視つき】ai_plc_inception - AI-PLC Stage 2�
 
 # AI-PLC Stage 2: Inception（Jev実験版）
 
-> 🧪 **実験版（ai-plc-jev 1.12.0-exp.2）:** 手順は本体 `.claude/skills/ai-plc/02-inception/SKILL.md` を**そのまま読んで実行する**。本ファイルは差分だけを定義する。
+> 🧪 **実験版（ai-plc-jev 1.12.0-exp.3）:** 手順は本体 `.claude/skills/ai-plc/02-inception/SKILL.md` を**そのまま読んで実行する**。本ファイルは差分だけを定義する。
 
 ## 本体との差分
 1. **（凍結中・実行しない）成功条件カバー判定:** 1.12.0-exp.2 から凍結中。`jev_coverage_check.py` は呼ばない（`jev_monitor: true` でも）

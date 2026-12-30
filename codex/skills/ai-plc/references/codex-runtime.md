@@ -4,19 +4,18 @@
 
 ## 正本と参照先
 
-- Stage: `.claude/skills/ai-plc/<skill>/SKILL.md`。Jev実験版（凍結中）: `.claude/skills/ai-plc-jev/<skill>/SKILL.md`。補助スキル: `.claude/skills/plc-*/SKILL.md`・`.claude/skills/ppm-*/SKILL.md`・`.claude/skills/ppm/SKILL.md`（ポートフォリオ層の入口 `/ppm`。日次の入口が共通で使う設定の部品・雛形も `.claude/skills/ppm/` にある）。
+- Stage: `.claude/skills/ai-plc/<skill>/SKILL.md`。補助スキル: `.claude/skills/plc-*/SKILL.md`・`.claude/skills/ppm-*/SKILL.md`・`.claude/skills/ppm/SKILL.md`（ポートフォリオ層の入口 `/ppm`。日次の入口が共通で使う設定の部品・雛形も `.claude/skills/ppm/` にある）。
 - 全Stageの共通ルールは `.claude/rules/ai-plc-system.md`、`ai-plc-session.md`、`ai-plc-adaptive.md`。正本に参照が追加されたら、その追加先も読む。
 - 案件ごとの説明設定は `.claude/rules/ai-plc-session.md` §7.0を正とする。intentの読み込み・継続/一時変更・判断材料の保持を共通正本から適用し、Codex固有の説明仕様や別modeは作らない。
 - `.claude/`・`scripts/`・`Flow/` で始まるパスはリポジトリルート基準。Markdownの相対リンクはリンクを書いた正本のディレクトリ基準で解決する。
 - 正本と入口（アダプター）の名前・参照先の対応は `python3 .agents/skills/ai-plc/scripts/check_adapters.py` で点検できる（読み取りだけ。正本に入口が無い・名前が違う・参照先が無いとエラーで示し、終了コード 1）。
 - `templates/roles/`・`templates/agents/` は `.claude/skills/ai-plc/templates/`。`.agents/skills/ai-plc/templates/` の互換コピーを新規実行に使わない。
-- Jev版Operationの `[knowledge-lint.md](knowledge-lint.md)` と `[platform-builder.md](platform-builder.md)` は通常版 `.claude/skills/ai-plc/04-operation/` の同名ファイルを使う（Jev版ディレクトリには存在しない）。
 - 正本や実行に必要な参照が欠ける場合は欠落パスを報告し、影響する処理を止める。任意の未接続MCPは正本の規定どおりスキップする。
 
 ## コマンド・ツール・権限
 
 - 分類の実行環境の値は `codex`。01-collection の intent.yaml の `classification.executor` と、04-operation の Phase 6 でタスクに書く `executed_by` に使う（正本の雛形の `claude-code` を置き換える）。
-- `/01-collection`〜`/04-operation`、`/plc-*`、`/ppm-*`（`/ppm-audit`・`/ppm-registry`・`/ppm-someday`・`/ppm-viewer`・`/ppm-pmo`・`/ppm-scan`・`/ppm-collection`、任意で使える日次の入口の `/ppm-plan`・`/ppm-status`・`/ppm-todo`・`/ppm-capture`・`/ppm-update`・`/ppm-close`・`/ppm-inflight`）と入口の `/ppm` は同名の `$skill-name` 指定に読み替える（各 `-jev` 版は凍結中。`$0N-*-jev` が指定されたら実行せず、凍結中であることと本体版の `$0N-*` を案内する。`pipeline_variant: jev` の Layer も本体版として扱う）。引数・Layer・Task・variantは保持し、正本に追加された入力もそのまま扱う。
+- `/01-collection`〜`/04-operation`、`/plc-*`、`/ppm-*`（`/ppm-audit`・`/ppm-registry`・`/ppm-someday`・`/ppm-viewer`・`/ppm-pmo`・`/ppm-scan`・`/ppm-collection`・`/ppm-consult`・`/ppm-business`・`/ppm-portfolio`・`/ppm-apply`、任意で使える日次の入口の `/ppm-plan`・`/ppm-status`・`/ppm-todo`・`/ppm-capture`・`/ppm-update`・`/ppm-close`・`/ppm-inflight`）、入口の `/ppm`、層に属さない `/codex-troubleshoot`・`/oss-leak-check` は同名の `$skill-name` 指定に読み替える（Jev 実験版の `-jev` 版と `/plc-jev-monitor` は Claude Code 専用で、Codex の入口は無い。`$0N-*-jev` が指定されたら実行せず、そのことと本体版の `$0N-*` を案内する。`pipeline_variant: jev` の Layer も本体版として扱う）。引数・Layer・Task・variantは保持し、正本に追加された入力もそのまま扱う。
 - スキル一覧に未掲載なら、該当アダプターの絶対パスを添えて「このSKILL.mdを読んで実行」と案内できる。スキル追加の自動検出が反映されない場合はCodexを再起動する。
 - Codexアダプターがないコマンドを存在する `$skill` として案内しない。`.claude/commands/<command>.md` を読み、そこで指す正本SKILL.mdの絶対パスで案内する（この参照だけでは実行・書き込みの承認にならない）。
 - ClaudeのRead/Grep/Glob/Bash/Editは、利用可能なファイル読み取り・`rg`・シェル・編集ツールに置き換える。AGTの `tools` は役割の権限宣言として扱い、利用不能なClaude tool名を呼ばない。
@@ -24,7 +23,7 @@
 - Mob Checkpoint、Next Action、Backtrack、外部送信の扱いは正本とユーザーの明示指示に従う。アダプターを更新したこと自体で承認済みにはしない。
 - 全AI-PLCスキルの最終応答（plc-brief等の説明・読取専用も含む）で、共通session §7.4の最低出力「次のアクション＋次のプロンプト」を省略しない。実行/読取案には現在地に合う同名の `$skill`・具体対象・得る成果とコピー可能な全文を添え、未掲載時は実在adapterを示す。AIの工程停止をユーザー向け終了案にせず、Stage/Task完了後もGoal未達の正式な次入口を案内する。真の完了・本人保留取消・承認待ち・結果待ちは状態を保持した返信文にでき、存在しない入口を作らない。既存の有効案は欠落だけ補い、追加質問・必須中継・自動実行・再承認を増やさない。送信前の照合は共通正本に従う。
 - Next Actionの初回案内で、共通正本session §7.4の選択肢・推奨理由・コピペ用開始プロンプトを同時提示する。A選択後までプロンプトを遅らせず、UI質問/選択肢の同文ミラーとは別項目にする。開始文は上の実在する `$skill-name` 読み替え、未掲載時は正本SKILL.mdの絶対パス案内を使い、Layer/Task/variantと本人指定の条件を保持する。未選択・未回答・先出し/UI受付は実行承認ではない。開始内容1件・許可範囲・条件と回答時の開始動作を事前提示した現在の有効な質問への本人の明確なA等の最終選択回答は、その範囲の明示開始指示として扱う。候補クリック/UI自由文/通常チャットを同じ照合にかけ、同じ担当が回答受信から既許可処理を実行し結果を返す。開始文のコピー/再送・同じ承認・追加A確認を要求しない。対象違い/旧版/取消/範囲外/必要な専用権限不足では止め、実行中/処理済みを二重起動しない。同処理続行の前提に新しい投稿API・操作ID基盤を追加しない。提示済み開始文の直接送信にも追加A確認を要求せず、共通正本session §7.4/§9.1の品質・予算・停止条件を適用する。非同期質問の待機/終了/保存はsession §9.1を維持し、表示のためのfinalや新しい承認ゲートを作らない。
-- ライブ表示（BacklogLive）は任意。`tools/BacklogLive/server.py`（公開版では `experimental/backlog-live` を手でコピーしたもの）があるときだけ、対象 Layer の scope_id が決まった時点で `http://localhost:8770/?layer=<scope_id>` を開く（サーバが動いていなければ `python3 tools/BacklogLive/server.py --no-browser` をバックグラウンドで起動する。Claude Code デスクトップで `.claude/launch.json` に `backlog-live` があればそのプレビューで開く。本人が「開かないで」と言ったとき・サブエージェントとして実行中は開かない）。無いとき・起動や表示ができないとき（ポート 8770 が使用中など）は何もせずに続ける（止めない）。
+- ライブ表示（BacklogLive）は任意。`tools/BacklogLive/server.py`（公開版では `experimental/backlog-live` を手でコピーしたもの）があるときだけ、対象 Layer の scope_id が決まった時点で `http://localhost:8770/?layer=<scope_id>` を開く（サーバが動いていなければ `python3 tools/BacklogLive/server.py --no-browser` をバックグラウンドで起動する。Claude Code デスクトップで `.claude/launch.json` に `backlog-live` があればそのプレビューで開く。本人が「開かないで」と言ったとき・サブエージェントとして実行中は開かない）。無いとき・起動や表示ができないとき（ポート 8770 が使用中など）は何もせずに続ける（止めない）。細かい手順は `.claude/skills/ai-plc/references/live-viewer.md`（箱の一覧を開く YamlViewer は同じ場所の `yaml-viewer.md`）。
 - YamlViewer も任意。`tools/YamlViewer/server.py`（公開版では `experimental/yaml-viewer` を手でコピーしたもの。0.2.0-alpha 以降）があるときだけ、Collection の Phase 7.5 で箱を初期化した後に `http://127.0.0.1:8772/?layer=<scope_id>` を開く（判定・起動・開かない場合は正本の 01-collection の Phase 7.5「YamlViewer（任意）」に従う。ブラウザの操作手段が無ければ URL を1行添える）。
 
 ## 人の承認・選択の質問UI
@@ -51,9 +50,9 @@ Operationのモデル選択は正本のopt-in条件に従い、`.agents/skills/a
 
 **明示forceの入口:** `$plc-auto force`、または本人が対象/Goal付きで「権限委譲・人への承認要求なし・最後まで実行」を直接指示した場合は本ファイル末尾の経路節とsession§10.1へ（過去の報告/引用/改修依頼は除く）。force中の承認非要求と許可済み操作の扱いはforce-contractを読み、上の通常質問UI/待機へ戻らない。既存native Goalの継続は作成ツールを必須にしない。native経路が未公開/未確認なら今回本人が指定したforceを同一assistantターンのcodex-inlineで実行する。以下の通常Stage向け「Goalを提示して待つ」はこの専用入口の代わりに適用しない。既知の拒否/エラー/paused/対象衝突をfallbackで越えず、native設定や背景継続と偽らない。終端ツールの存在だけからactive Goalを推定しない。通常autoと明示forceの境界・終了/再開は正本を読む。
 
-自動完走の規定は `.claude/rules/ai-plc-session.md` §10を読む（`/goal` の文が §10 を指すセッションの間だけ適用。intent.yaml には記録せず、旧版の `run_mode: auto` は無視する）。通常版・Jev版とも同じ規定を適用し、ここには承認範囲や停止条件を複製しない。
+自動完走の規定は `.claude/rules/ai-plc-session.md` §10を読む（`/goal` の文が §10 を指すセッションの間だけ適用。intent.yaml には記録せず、旧版の `run_mode: auto` は無視する）。ここには承認範囲や停止条件を複製しない。
 
-Codexにもネイティブの `/goal` がある。Collection・Inceptionの完了報告の最後に出す `/goal` 1行は、正本のLayerパス・達成条件・§10への参照を保持し、開始列だけ同名の `$skill` 指定へ変える（例: `/goal <Layerの絶対パス> を $02-inception → $04-operation で完走する …`。`$03-construction` を挟むかは正本 §10 の開始列に従う）。`pipeline_variant: jev` の Layer も本体版の `$skill` にする（Jev 実験版は凍結中）。スキル側ではGoalを設定せず、利用者がこの1行を送るのを待つ。
+Codexにもネイティブの `/goal` がある。Collection・Inceptionの完了報告の最後に出す `/goal` 1行は、正本のLayerパス・達成条件・§10への参照を保持し、開始列だけ同名の `$skill` 指定へ変える（例: `/goal <Layerの絶対パス> を $02-inception → $04-operation で完走する …`。`$03-construction` を挟むかは正本 §10 の開始列に従う）。`pipeline_variant: jev` の Layer も本体版の `$skill` にする（Jev 実験版は Claude Code 専用）。スキル側ではGoalを設定せず、利用者がこの1行を送るのを待つ。
 
 正本末尾の `or stop after 40 turns` をCodexの設定項目やトークン予算に変換しない。CodexのGoal用プロンプトでは「最大40ターンで終了し、未完了なら残件と再開手順を報告する」という実行指示に読み替える。これはモデルへの指示であり、Codexの機械的なターン上限を設定したと報告しない。Goal機能が利用不能なら、同じ達成条件と開始列を持つ通常の実行プロンプトを提示し、継続が必要なときの再開方法を添える。
 
@@ -75,24 +74,15 @@ Codexにもネイティブの `/goal` がある。Collection・Inceptionの完�
 
 DB・Wikiは `.claude/` の共通資産を使う。Claude native memoryの保存先をCodexの保存先と同一視しない。Codexのmemory読み書きはセッションで与えられたmemory規定に従う。自動保存が許可されない場合は書き込まず、Propagation欄に理由を記録する。
 
-## Jev実験版の会話監視（凍結中）
+## Jev 監視
 
-> 🧊 **凍結中:** 以下の会話監視は実行しない。`$0N-*-jev` と `Layer:` が指定されても、`jev_monitor: true` でも、`scripts/jev_prompt_check.py` を呼ばず、発話を Jev に送らない。下の1〜4は過去の記録として残す。Backtrack 監視（5.5b・6b）は本体の 04-operation が `jev_monitor: true` の Layer で正本の CLI を呼ぶ。
-
-Claudeの `.claude/settings*.json` の `UserPromptSubmit` hookは、このCodexアダプターを読んだだけでは起動しない。Codexでは次の明示呼び出しで同じ正本のフィルター・判定関数を使う。グローバルhookやClaudeのセッション紐づけは作らない。
-
-1. このチャットで利用者が `-jev` Stageと `Layer:` を指定し、対象 `intent.yaml` が `jev_monitor: true` であることを確認した場合だけ、このLayerを会話監視対象として扱う。新規Jev版Layerのvariantは正本どおり記録するが、既存Layerの試行ではvariant欄がなくても明示的な `-jev` 指定とopt-inで扱う（Claude正本と同じ）。別Layerへの移行・終了・停止指示で対象を解除し、以降の別チャットへ引き継がない。
-2. その対象に対する以後のユーザー発話で、正本の送信禁止区分に当たらないものだけを、UTF-8標準入力で `python3 .agents/skills/ai-plc/scripts/jev_prompt_check.py --layer <Layerの絶対パス>` に渡す。元のユーザー発話のみを渡し、ツール出力・Agent報告・スキル本文・引用文は含めない。シェルの文字列展開に発話を埋め込まない。
-3. Codex形式の先頭の `$skill` 起動・リンク付きスキル指定はアダプターで送信前に除外する。その後は正本 `scripts/jev_prompt_hook.py` の `clean_utterance` / `judge` を直接使用するため、短い承認・質問・スラッシュコマンド・貼付長文・既知のハーネスメッセージの除外、送信前の秘匿判定、タイムアウト、判定ログは正本に追従する。API失敗は通常の作業を止めない。
-4. ヒントは正本どおり1行の提案だけに使う。accept/rejectを代筆せず、ユーザーが確認したIDだけを正本の記録コマンドへ渡す。
-
-これはStage実行中の明示呼び出しであり、全ユーザー発話に対するネイティブhookの自動発火と同じ保証はしない。5.5b/6bの監視は、本体 04-operation の正本のCLIをそのまま使用する（成功条件カバー判定は凍結中で使わない）。
+Codex では Jev を呼ばない。Jev 監視を呼ぶのは、Claude Code 専用の実験版（`--with-jev`）の `/04-operation-jev` だけで、core の 04-operation は `jev_monitor: true` の Layer でも呼ばない（RUL_plc_adaptive §5 実行ルール6）。`.claude/ai-plc-jev/` が入っているプロジェクトでも、発話や Layer の文を Jev に送らない。
 
 仕様確認: [Codexのスキル](https://learn.chatgpt.com/docs/build-skills)、[Goalコマンド](https://learn.chatgpt.com/docs/developer-commands)、[Claude連携の移植](https://developers.openai.com/plugins/guides/submit-claude-plugin)（2026-09-30確認）。
 
 ## 本人専用情報
 
-公開版には本人専用情報の store は無い。本人のプロフィール・好み・価値観を、共有の Context・wiki・native memory・リポジトリへ写さない。
+RUL_plc_system §22 の発動条件に当たるときだけ `.claude/skills/ai-plc/references/personal-knowledge.md` に従う。実行環境は `current-codex` と申告する。未設定なら何もしない。本文を共有の Context・wiki・native memory・リポジトリへ写さない。
 
 ## Codex の実行許可と Goal 継続の経路（旧 plc-auto §2.2 の細則を移送）
 

@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""AI-PLC Registry の分類情報（所属・種類・実行環境）を扱う。
+"""AI-PLC Registry の分類情報（所属・種類・実行環境・中身の扱い）を扱う。
 
 正本は Layer の intent.yaml（classification ブロック）と backlog.yaml（tasks[].executed_by）。
 Registry（ai_plc.db）の別表 project_classification / task_execution はその写し。
 
-    python3 .claude/db/classify.py vocab [--check]
-    python3 .claude/db/classify.py migrate [--yes]
-    python3 .claude/db/classify.py sync (--layer PATH ... | --all) [--yes]
-    python3 .claude/db/classify.py suggest [--scope ID ...] [--out FILE]
-    python3 .claude/db/classify.py apply FILE [--yes]
-    python3 .claude/db/classify.py show [--scope ID] [--reveal]
+    python3 .claude/db/registry_viewer/classify.py vocab [--check]
+    python3 .claude/db/registry_viewer/classify.py migrate [--yes]
+    python3 .claude/db/registry_viewer/classify.py sync (--layer PATH ... | --all) [--yes]
+    python3 .claude/db/registry_viewer/classify.py suggest [--scope ID ...] [--out FILE]
+    python3 .claude/db/registry_viewer/classify.py apply FILE [--yes]
+    python3 .claude/db/registry_viewer/classify.py show [--scope ID] [--reveal]
 
 - 書き込むのは --yes を付けたときだけ（既定は予定の表示だけ）
 - 語彙はローカルの .claude/db/classification_vocab.yaml（git 管理外）。無ければ classification_vocab.example.yaml
@@ -52,7 +52,9 @@ DEFAULT_DB = DB_DIR / "ai_plc.db"
 # 語彙: このファイルの隣 → DB と同じフォルダ の順。サンプルはこのファイルの隣
 VOCAB_LOCALS = (HERE / "classification_vocab.yaml", DB_DIR / "classification_vocab.yaml")
 VOCAB_EXAMPLE = HERE / "classification_vocab.example.yaml"
-EXECUTORS = ("claude-code", "codex", "cursor")
+EXECUTORS = ("claude-code", "codex", "cursor", "local-llm")  # init_db.CLASSIFICATION_EXECUTORS と同じ。local-llm は手元で動かす LLM
+CONTENT = {"local-only": "LocalLLM限定"}  # 中身の扱い。値なしは「指定なし」。init_db.CLASSIFICATION_CONTENT と同じ
+FIELDS = ("affiliation", "kind", "executor", "content_handling")  # intent.yaml の classification の項目
 KEY_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 AXES = ("affiliation", "kind")
 LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
@@ -74,7 +76,8 @@ def _no_dup_mapping(loader, node, deep=False):
 
 _StrictLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _no_dup_mapping)
 LEGACY_EXECUTOR = {"codex": "codex", "claude": "claude-code", "claude code": "claude-code", "claude-code": "claude-code",
-                   "cc": "claude-code", "cursor": "cursor"}
+                   "cc": "claude-code", "cursor": "cursor",
+                   "local-llm": "local-llm", "localllm": "local-llm", "local llm": "local-llm"}
 
 
 class ClassifyError(Exception):
@@ -154,12 +157,14 @@ def validate_value(vocab, axis, value):
 # ---------------------------------------------------------------- DB
 # 分類の別表。projects / tasks に列を足すと、Identity v2 移行の前の検査（init_db._validate_schema_inventory）が止まるため別表
 _EXEC_SQL = ",".join("'%s'" % e for e in EXECUTORS)
+_CONTENT_SQL = ",".join("'%s'" % e for e in CONTENT)
 TABLES_SQL = f"""
     CREATE TABLE IF NOT EXISTS project_classification (
         scope_id    TEXT PRIMARY KEY,
         affiliation TEXT,
         kind        TEXT,
         executor    TEXT CHECK(executor IS NULL OR executor IN ({_EXEC_SQL})),
+        content_handling TEXT CHECK(content_handling IS NULL OR content_handling IN ({_CONTENT_SQL})),
         source      TEXT NOT NULL DEFAULT 'intent' CHECK(source IN ('intent','backfill')),
         updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
@@ -173,19 +178,40 @@ TABLES_SQL = f"""
 """
 
 
-def create_tables(conn):
-    """init_db.py に create_classification_tables があればそれを使い（1か所で管理）、無ければ同じ DDL を実行する"""
+def _init_db_module():
+    """分類の表を今の形で扱える init_db.py。無い・古い（中身の扱いを知らない）ときは None"""
     for p in (HERE / "init_db.py", DB_DIR / "init_db.py"):
         if p.is_file():
             try:
                 mod = _load_module("_cls_init_db", p)
             except Exception:  # noqa: BLE001
                 continue
-            if hasattr(mod, "create_classification_tables"):
-                mod.create_classification_tables(conn)
-                return
+            if hasattr(mod, "CLASSIFICATION_CONTENT") and set(EXECUTORS) <= set(mod.CLASSIFICATION_EXECUTORS):
+                return mod
+    return None
+
+
+def create_tables(conn):
+    """今の形を知っている init_db.py があればそれを使い（1か所で管理）、無ければ同じ DDL を実行する"""
+    mod = _init_db_module()
+    if mod is not None:
+        mod.create_classification_tables(conn)
+        return
     conn.executescript(TABLES_SQL)
     conn.commit()
+
+
+def outdated_tables(conn) -> list:
+    """今の定義より古い分類の表（実行環境の値が足りない・中身の扱いの列が無い）"""
+    out = []
+    for name in ("project_classification", "task_execution"):
+        row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone()
+        need = [f"'{e}'" for e in EXECUTORS]
+        if name == "project_classification":
+            need += ["content_handling", *(f"'{e}'" for e in CONTENT)]
+        if row and any(e not in row[0] for e in need):
+            out.append(name)
+    return out
 
 
 def has_tables(conn) -> bool:
@@ -249,6 +275,33 @@ class UnreadableLayer(ClassifyError):
     pass
 
 
+class MarkError(UnreadableLayer):
+    """中身の扱い（LocalLLM限定）の印が付かないおそれのある書き方。sync は写さず、終了コードを 1 にする"""
+
+
+def check_mark(intent: dict):
+    """印の書き間違い・置き場所の間違いを黙って読み飛ばさない。
+    classification の外では、値は「local-only」（ハイフン）だけを印の間違いとみなす（local_only は Context Cascade の分類の名前）"""
+    def norm(x):
+        return str(x).strip().lower().replace("_", "-")
+    values = {norm(v) for v in CONTENT}
+    c = intent.get("classification")
+    if c is not None and not isinstance(c, dict):
+        raise MarkError("classification の下に項目がありません（字下げを確かめてください）")
+    for k, v in (c or {}).items():
+        if k != "content_handling" and norm(v) in values:
+            raise MarkError(f"中身の扱いの値が別の項目（{k}）に書かれています")
+        if k not in FIELDS and not str(k).startswith("executor"):  # executor_note などの覚え書きは読み飛ばす
+            raise MarkError(f"classification に知らない項目 {k} があります（中身の扱いは content_handling）")
+    def misplaced(k, v):
+        return norm(k) == "content-handling" or str(v).strip().lower() in CONTENT
+    for k, v in intent.items():
+        if k in ("classification", "context_cascade"):
+            continue
+        if misplaced(k, v) or any(misplaced(a, b) for a, b in (v.items() if isinstance(v, dict) else ())):
+            raise MarkError(f"中身の扱いが classification の外（{k}）に書かれています")
+
+
 def read_yaml(path: Path, strict=False) -> dict:
     """読めない YAML は、strict なら UnreadableLayer、そうでなければ空の dict（全体を止めない）"""
     if not path.is_file():
@@ -266,8 +319,11 @@ def layer_classification(folder: Path):
     """(intent, classification dict or None, {task_id: executed_by})。intent.yaml / backlog.yaml が壊れていれば UnreadableLayer"""
     intent = read_yaml(folder / "intent.yaml", strict=True)
     c = intent.get("classification")
-    c = {k: (str(c.get(k)).strip() if c.get(k) not in (None, "") else None) for k in ("affiliation", "kind", "executor")} \
-        if isinstance(c, dict) else None
+    check_mark(intent)
+    if isinstance(c, dict):
+        c = {k: (str(c.get(k)).strip() if c.get(k) not in (None, "") else None) for k in FIELDS}
+    else:
+        c = None
     tasks = read_yaml(folder / "backlog.yaml", strict=True).get("tasks") or []
     ex = {}
     for t in tasks if isinstance(tasks, list) else []:
@@ -281,7 +337,7 @@ def layer_classification(folder: Path):
 # ---------------------------------------------------------------- intent.yaml の classification ブロックの書き換え
 def render_block(values: dict, eol: str = "\n") -> str:
     lines = ["classification:" + eol]
-    for k in ("affiliation", "kind", "executor"):
+    for k in FIELDS:
         if values.get(k) is not None:
             lines.append(f"  {k}: {values[k]}{eol}")
     return "".join(lines)
@@ -325,7 +381,7 @@ def write_classification(path: Path, values: dict):
     if not isinstance(old, dict):
         raise ClassifyError(f"{path}: mapping ではありません")
     cur = old.get("classification")
-    if cur is not None and (not isinstance(cur, dict) or set(cur) - {"affiliation", "kind", "executor"}):
+    if cur is not None and (not isinstance(cur, dict) or set(cur) - set(FIELDS)):
         raise ClassifyError(f"{path.name}: classification に想定外の形・キーがあるため書きません（手で直してください）")
     if "classification" in old and not any(HEAD_RE.match(l) for l in text.splitlines()):
         raise ClassifyError(f"{path.name}: classification の見出しの行を特定できません")
@@ -356,21 +412,27 @@ def write_classification(path: Path, values: dict):
 # ---------------------------------------------------------------- sync（正本 → Registry）
 def sync_rows(root: Path, db: Path, folders, yes: bool, vocab) -> list:
     """folders: [(scope_id, folder)]。正本に無いものは写さない（消さない）"""
-    plan = []
+    plan, parents, dirs = [], {}, dict(folders)
     for sid, folder in folders:
         try:
-            _intent, c, ex = layer_classification(folder)
+            intent, c, ex = layer_classification(folder)
         except UnreadableLayer as e:
-            plan.append({"scope_id": sid, "result": "skipped", "reason": str(e)})
+            plan.append({"scope_id": sid, "result": "skipped", "reason": str(e), "mark": isinstance(e, MarkError)})
             continue
+        parents[sid] = str(intent.get("parent_scope") or "").strip()
         if c is not None:
             for axis in AXES:
                 if c[axis] is not None and c[axis] not in vocab.get(axis, {}):
-                    plan.append({"scope_id": sid, "result": "skipped", "reason": f"{axis}={c[axis]} が語彙に無い"})
+                    plan.append({"scope_id": sid, "result": "skipped", "reason": f"{axis}={c[axis]} が語彙に無い"
+                                 + ("。中身の扱いの印も写していません" if c["content_handling"] else ""), "mark": bool(c["content_handling"])})
                     break
             else:
                 if c["executor"] is not None and c["executor"] not in EXECUTORS:
-                    plan.append({"scope_id": sid, "result": "skipped", "reason": f"executor={c['executor']} は形式外"})
+                    plan.append({"scope_id": sid, "result": "skipped", "reason": f"executor={c['executor']} は形式外"
+                                 + ("。中身の扱いの印も写していません" if c["content_handling"] else ""), "mark": bool(c["content_handling"])})
+                elif c["content_handling"] is not None and c["content_handling"] not in CONTENT:
+                    plan.append({"scope_id": sid, "result": "skipped",
+                                 "reason": f"content_handling={c['content_handling']} は形式外（{'・'.join(CONTENT)} だけ）", "mark": True})
                 else:
                     plan.append({"scope_id": sid, "project": c})
         for tid, e in ex.items():
@@ -378,6 +440,17 @@ def sync_rows(root: Path, db: Path, folders, yes: bool, vocab) -> list:
                 plan.append({"scope_id": sid, "task_id": tid, "executed_by": e})
             else:
                 plan.append({"scope_id": sid, "task_id": tid, "result": "skipped", "reason": f"executed_by={e} は形式外"})
+    # 親が LocalLLM限定 なのに子に印が無いときは写さない（印は子へ自動では伝わらないため）
+    marked = {p["scope_id"] for p in plan if (p.get("project") or {}).get("content_handling")} | marked_scopes(db)
+    for p in plan:
+        if "project" not in p or p["project"]["content_handling"]:
+            continue
+        parent = parents[p["scope_id"]]
+        found = parent if parent in marked else marked_parent(root, dirs[p["scope_id"]], parent)
+        if found:
+            del p["project"]
+            p.update(result="skipped", mark=True,
+                     reason=f"親の案件 {found} が LocalLLM限定 です。この案件にも content_handling: local-only を書いてください")
     if yes and plan:
         precheck_db(db, {p["scope_id"] for p in plan})
         conn = sqlite3.connect(str(db), timeout=10)
@@ -387,11 +460,11 @@ def sync_rows(root: Path, db: Path, folders, yes: bool, vocab) -> list:
                     if "project" in p:
                         c = p["project"]
                         conn.execute(
-                            "INSERT INTO project_classification (scope_id, affiliation, kind, executor, source) "
-                            "VALUES (?,?,?,?,'intent') ON CONFLICT(scope_id) DO UPDATE SET affiliation=excluded.affiliation, "
-                            "kind=excluded.kind, executor=excluded.executor, source='intent', "
+                            "INSERT INTO project_classification (scope_id, affiliation, kind, executor, content_handling, source) "
+                            "VALUES (?,?,?,?,?,'intent') ON CONFLICT(scope_id) DO UPDATE SET affiliation=excluded.affiliation, "
+                            "kind=excluded.kind, executor=excluded.executor, content_handling=excluded.content_handling, source='intent', "
                             "updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now')",
-                            (p["scope_id"], c["affiliation"], c["kind"], c["executor"]))
+                            (p["scope_id"], c["affiliation"], c["kind"], c["executor"], c["content_handling"]))
                         p["result"] = "written"
                     elif "executed_by" in p:
                         conn.execute(
@@ -405,13 +478,44 @@ def sync_rows(root: Path, db: Path, folders, yes: bool, vocab) -> list:
     return plan
 
 
+def marked_parent(root: Path, folder: Path, parent: str):
+    """印の付いた親の案件のフォルダ名。parent_scope の書き方（ID・パス）によらないよう、上のフォルダと parent_scope の指す先をたどる"""
+    todo, seen = [Path(folder).resolve()], set()
+    if parent:
+        todo += [(base / parent).resolve() for base in (Path(root), Path(folder))]
+    for start in todo:
+        for d in (*([] if start == todo[0] else [start]), *start.parents):
+            if d in seen or not (d / "intent.yaml").is_file():
+                continue
+            seen.add(d)
+            c = read_yaml(d / "intent.yaml").get("classification")
+            if isinstance(c, dict) and c.get("content_handling"):
+                return d.name
+    return None
+
+
+def marked_scopes(db: Path) -> set:
+    """Registry で中身の扱いの印が付いている scope_id"""
+    if not db.is_file():
+        return set()
+    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        if not has_tables(conn) or "project_classification" in outdated_tables(conn):
+            return set()
+        return {r[0] for r in conn.execute("SELECT scope_id FROM project_classification WHERE content_handling IS NOT NULL")}
+    finally:
+        conn.close()
+
+
 def precheck_db(db: Path, scopes):
-    """書く前の検査: 分類の表があること・1つの DB に1つの workspace（別表の主キーは scope_id。Identity v2 で同じ
+    """書く前の検査: 分類の表が今の形であること・1つの DB に1つの workspace（別表の主キーは scope_id。Identity v2 で同じ
     scope_id が複数 workspace に入った DB では止める。将来は sync_uid をキーにする）"""
     conn = sqlite3.connect(str(db), timeout=10)
     try:
         if not has_tables(conn):
             raise ClassifyError("分類の表がありません。先に classify.py migrate --yes")
+        if outdated_tables(conn):
+            raise ClassifyError("この DB の分類の表は古い形です（新しい実行環境の値か、中身の扱いを受けられない）。先に classify.py migrate --yes")
         for sid in scopes:
             n = conn.execute("SELECT COUNT(*) FROM projects WHERE scope_id=?", (sid,)).fetchone()[0]
             if n > 1:
@@ -529,12 +633,17 @@ def apply(root: Path, db: Path, vocab, approval: dict, yes: bool, log_path: Path
                 res.update(result="conflict", reason="提案の後に intent.yaml の classification が変わっています")
                 results.append(res)
                 continue
+            if now.get("content_handling"):  # 中身の扱いは承認ファイルの対象外。今の印を消さない
+                merged["content_handling"] = now["content_handling"]
             res.update(before=now, after=merged)
             if yes:
                 write_classification(folder / "intent.yaml", merged)
                 log({"op": "apply", "scope_id": sid, "before": now, "after": merged, "registry": "pending"})
                 try:
-                    sync_rows(root, db, [(sid, folder)], True, vocab)
+                    bad = [p["reason"] for p in sync_rows(root, db, [(sid, folder)], True, vocab)
+                           if p.get("result") == "skipped" and "task_id" not in p]
+                    if bad:
+                        raise ClassifyError(bad[0])
                 except ClassifyError as e:
                     res.update(result="applied_intent_only",
                                reason=f"intent.yaml は反映済み・Registry への写しに失敗（classify.py sync --layer で写し直せます）: {e}")
@@ -562,7 +671,7 @@ def _print_rows(rows, cols):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="AI-PLC Registry の分類情報（所属・種類・実行環境）")
+    ap = argparse.ArgumentParser(description="AI-PLC Registry の分類情報（所属・種類・実行環境・中身の扱い）")
     ap.add_argument("--db", type=Path, default=Path(os.environ.get("AIPLC_DB") or DEFAULT_DB))
     ap.add_argument("--root", type=Path, default=REPO)
     ap.add_argument("--state-dir", type=Path, default=None, help="承認ファイル・記録・バックアップの置き場所（既定: DB と同じフォルダの status_hygiene/）")
@@ -584,6 +693,7 @@ def main(argv=None):
                 for k, e in vocab[axis].items():
                     print(f"  {k}: {label(vocab, axis, k, args.reveal)}")
             print(f"[executor] {', '.join(EXECUTORS)}（固定）")
+            print(f"[content_handling] {', '.join(f'{k}: {v}' for k, v in CONTENT.items())}（固定。書かなければ指定なし）")
             if args.check:
                 warn = [f"{axis}.{k}: label がありません" for axis in AXES for k, e in vocab[axis].items() if not e["has_label"]]
                 for w_ in warn:
@@ -597,11 +707,32 @@ def main(argv=None):
         if args.cmd == "migrate":
             conn = sqlite3.connect(str(args.db))
             try:
-                if has_tables(conn):
-                    print("分類の表はもうあります（変更なし）")
-                    return 0
+                exists = has_tables(conn)
+                old = outdated_tables(conn) if exists else []
+                rows = {n: conn.execute(f"SELECT COUNT(*) FROM {n}").fetchone()[0] for n in old}
             finally:
                 conn.close()
+            if exists and not old:
+                print("分類の表はもうあります（変更なし）")
+                return 0
+            if old:
+                if not args.yes:
+                    print(f"予定: {args.db} の {', '.join(f'{n}（{rows[n]}行）' for n in old)} を、実行環境の値 {', '.join(EXECUTORS)} と中身の扱いを受ける形に作り直す（行はそのまま移す。--yes で実行。先にバックアップを取ります）")
+                    return 0
+                mod = _init_db_module()
+                if mod is None:
+                    raise ClassifyError("今の形の init_db.py が見つかりません。AI-PLC の本体を更新してからやり直してください")
+                bk = backup_db(args.db, state)
+                conn = sqlite3.connect(str(args.db), timeout=10)
+                try:
+                    done = mod.migrate_classification_executors(conn)
+                except sqlite3.Error as e:
+                    raise ClassifyError(f"分類の表を作り直せませんでした（{e}）。表と行は元のままです（控え: {bk}）。"
+                                        "自分で列を足しているなら、中身を別の所に写し、その列を外してからやり直してください")
+                finally:
+                    conn.close()
+                print("作り直しました: " + ", ".join(f"{n} {a}→{b}行" for n, (a, b) in done.items()) + f"（バックアップ: {bk}）")
+                return 0
             if not args.yes:
                 print(f"予定: {args.db} に project_classification / task_execution を作る（--yes で実行。先にバックアップを取ります）")
                 return 0
@@ -635,6 +766,9 @@ def main(argv=None):
                 print(f"{p['scope_id']}: {what} — {p.get('result', 'planned')}{'（' + p['reason'] + '）' if p.get('reason') else ''}")
             if not plan:
                 print("写すものはありません（intent.yaml に classification も、タスクに executed_by もありません）")
+            if any(p.get("mark") for p in plan):
+                print("⚠️ 中身の扱い（LocalLLM限定）の印を Registry に写せていない案件があります。上の理由を直してから、もう一度 sync してください")
+                return 1
             return 0
         if args.cmd == "suggest":
             rep = suggest(args.root, args.db, vocab, set(args.scope) or None)
@@ -670,7 +804,8 @@ def main(argv=None):
                 if not has_tables(conn):
                     print("分類の表がありません（classify.py migrate --yes）")
                     return 0
-                q = ("SELECT p.scope_id, p.name, c.affiliation, c.kind, c.executor, "
+                content = "NULL" if "project_classification" in outdated_tables(conn) else "c.content_handling"
+                q = (f"SELECT p.scope_id, p.name, c.affiliation, c.kind, c.executor, {content} AS content, "
                      "(SELECT group_concat(DISTINCT e.executed_by) FROM task_execution e WHERE e.scope_id=p.scope_id) AS tasks "
                      "FROM projects p LEFT JOIN project_classification c ON c.scope_id=p.scope_id")
                 rows = [dict(r) for r in conn.execute(q + (" WHERE p.scope_id=?" if args.scope else "") + " ORDER BY p.scope_id",
@@ -682,10 +817,14 @@ def main(argv=None):
                 r["kind"] = label(vocab, "kind", r["kind"], args.reveal)
                 r["executor"] = r["executor"] or "—"
                 r["tasks"] = r["tasks"] or "—"
-            _print_rows(rows, ["scope_id", "affiliation", "kind", "executor", "tasks"])
+                r["content"] = CONTENT.get(r["content"], "—")
+            _print_rows(rows, ["scope_id", "affiliation", "kind", "executor", "tasks", "content"])
             return 0
     except ClassifyError as e:
         print(f"エラー: {e}", file=sys.stderr)
+        return 2
+    except sqlite3.Error as e:
+        print(f"エラー: Registry の DB（{args.db}）を読み書きできません（{e}）", file=sys.stderr)
         return 2
     return 0
 

@@ -111,6 +111,41 @@ dialog ul { padding-left: 18px; }
   #list, #detail { max-height: none; border-right: 0; }
   #list { border-bottom: 1px solid var(--line); max-height: 50vh; }
 }
+/* 状態ごとの列 */
+#registryMain.board { grid-template-columns: 1fr; }
+#registryMain.board.open { grid-template-columns: minmax(0, 1fr) minmax(360px, 38%); }
+#registryMain.board #list { display: flex; flex-direction: column; height: calc(100vh - 54px); overflow: hidden; }
+#registryMain.board:not(.open) #list { border-right: 0; }
+#registryMain.board:not(.open) #detail { display: none; }
+#registryMain.board .filters { flex: none; }
+#registryMain.board #statusChips, #registryMain.board #activityNotice { display: none; }
+#registryMain.board .waitbox { flex: none; max-height: 20vh; overflow: auto; }
+#registryMain.board #rows { flex: 1; min-height: 0; overflow: auto hidden; }
+.cols { display: grid; grid-template-rows: 100%; gap: 6px; padding: 0 6px; height: 100%; }
+.col { min-width: 0; margin: 0; padding: 0 6px 16px; overflow: hidden auto; }
+.col h2 { position: sticky; top: 0; z-index: 1; margin: 0; padding: 12px 2px 8px; background: var(--bg); font-size: 15px;
+  display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
+.col h2 .note { font-weight: 400; }
+.col h3 { margin: 16px 2px 8px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px; color: var(--warn); }
+.card { display: block; width: 100%; margin: 0 0 8px; padding: 9px 11px; text-align: left; border-radius: 8px; overflow-wrap: anywhere; }
+.card > span { display: block; }
+.card.doubt { border-color: var(--warn); }
+.card.sel { background: var(--accent-soft); border-color: var(--accent); }
+.card:focus-visible, .more:focus-visible, .jump:focus-visible, .closebar button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.card .nm { font-weight: 600; line-height: 1.45; }
+.card .why { margin-top: 5px; font-size: 12px; color: var(--warn); }
+.card .sub { margin-top: 5px; font-size: 12px; color: var(--muted); }
+.card .facts { display: flex; flex-wrap: wrap; gap: 0 12px; }
+.jump { border: 0; padding: 0; background: none; color: var(--warn); font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
+.more { width: 100%; margin-bottom: 8px; }
+.closebar { text-align: right; }
+#registryMain:not(.board) .closebar { display: none; }
+@media (max-width: 760px) {
+  #registryMain.board.open { grid-template-columns: 1fr; }
+  #registryMain.board #list { max-height: none; }
+  #registryMain.board.open #detail { position: fixed; inset: 0; z-index: 10; background: var(--bg); }
+  #registryMain.board.open #list, body:has(#registryMain.board.open:not([hidden])) header { visibility: hidden; }
+}
 </style>
 </head>
 <body>
@@ -128,7 +163,7 @@ dialog ul { padding-left: 18px; }
     <div class="filters">
       <input type="search" id="q" placeholder="scope_id・名前で絞り込み" data-testid="filter-search-input">
       <label class="note">並び順 <select id="sortOrder" data-testid="sort-order" aria-label="Projectの並び順"><option value="updated">更新順（新しい順）</option><option value="started">開始日順（従来）</option><option value="id">ID順</option></select></label>
-      <label class="note" id="groupModeLabel" hidden>表示 <select id="groupMode" data-testid="group-mode" aria-label="一覧のまとめ方"><option value="tree">親子ツリー</option><option value="program">Program別</option></select></label>
+      <label class="note" id="groupModeLabel">表示 <select id="groupMode" data-testid="group-mode" aria-label="一覧のまとめ方"><option value="tree">親子ツリー</option><option value="program" id="groupProgram">Program別</option><option value="board">状態ごとの列</option></select></label>
       <span id="statusChips"></span>
       <button class="chip" id="issuesOnly" aria-pressed="false" data-testid="filter-issues-chip">食い違いあり</button>
       <button class="chip" id="tidyOnly" aria-pressed="false" data-testid="filter-tidy-chip" title="30日以上更新が無い案件と、タスクが全部終わったのに閉じていない案件">片づける候補</button>
@@ -151,16 +186,16 @@ const TOKEN = "__VIEWER_TOKEN__";
 const STATUSES = ["active", "planned", "paused", "completed", "cancelled"];
 const st = { data: null, sel: null, filter: new Set(["active"]), issuesOnly: false, tidyOnly: false, q: "", collapsed: new Set(),
   cls: { affiliation: "", kind: "", executor: "" },
-  share: false, detail: null, sort: "updated", group: "tree" };
+  share: false, detail: null, sort: "updated", group: "tree", shown: {} };
 try { const saved = JSON.parse(localStorage.getItem("rv-prefs") || "{}");
   if (["updated", "started", "id"].includes(saved.sort)) st.sort = saved.sort;
-  if (["tree", "program"].includes(saved.group)) st.group = saved.group;
+  if (["tree", "program", "board"].includes(saved.group)) st.group = saved.group;
   if (Array.isArray(saved.filter)) st.filter = new Set(saved.filter); st.share = !!saved.share;
   if (saved.cls && typeof saved.cls === "object") st.cls = Object.assign(st.cls, saved.cls); } catch (e) {}
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 function savePrefs() { try { localStorage.setItem("rv-prefs", JSON.stringify({ filter: [...st.filter], share: st.share, cls: st.cls, sort: st.sort, group: st.group })); } catch (e) {} }
-const EXECUTORS = ["claude-code", "codex", "cursor"];
+const EXECUTORS = ["claude-code", "codex", "cursor", "local-llm"];
 const NONE = "__none__";
 // 分類の表示名。機密の所属は画面共有モードでは「機密」にする
 function clsLabel(c) {
@@ -208,6 +243,7 @@ const pname = (p) => masked(p) ? "（機密のため非表示）" : p.name;
 const progName = (g) => !g ? "" : st.share && g.sensitive ? g.masked : g.name;
 const bizName = (b) => !b ? "" : st.share ? b.display_id : `${b.display_id} ${b.name}`;
 const grouping = () => st.group === "program" && !!st.data.membership;
+const boardOn = () => st.group === "board";
 const badge = (s) => `<span class="badge s-${esc(s)}">${esc(s)}</span>`;
 function pct(pr) { return pr.total ? Math.round((pr.done / pr.total) * 100) : null; }
 
@@ -252,8 +288,8 @@ function renderHeader() {
   $("tidyOnly").setAttribute("aria-pressed", st.tidyOnly);
   $("share").checked = st.share;
   $("sortOrder").value = st.sort;
-  $("groupModeLabel").hidden = !st.data.membership;
-  $("groupMode").value = st.group;
+  $("groupProgram").hidden = !st.data.membership;
+  $("groupMode").value = st.group === "program" && !st.data.membership ? "tree" : st.group;
   $("activityNotice").textContent = st.data.activity_notice || "更新情報未確認。再読み込みしてください。";
 }
 
@@ -298,8 +334,8 @@ function activityText(p) {
   return `${a.kind === "local_save" ? "保存" : "作成（更新未確認）"} ${at} · ${a.source}${a.precision === "day" ? "・日単位" : ""}${a.warnings?.length ? "・一部未確認" : ""}`;
 }
 
-function matches(p) {
-  if (!st.filter.has(p.status)) return false;
+const matches = (p) => st.filter.has(p.status) && matchesExceptStatus(p);
+function matchesExceptStatus(p) {
   if (st.issuesOnly && !p.issues && !p.status_mismatch) return false;
   if (st.tidyOnly && !p.tidy) return false;
   const c = p.classification;
@@ -356,8 +392,78 @@ const tidyText = (p) => { const t = p.tidy; return masked(p) ? "片づける候�
   : t.all_done ? `タスク${t.total}件が全部終わっているのに、閉じていません（${t.days}日前から更新なし）`
   : t.total ? `${t.days}日前から更新なし。残りのタスクは${t.total}件中${t.open}件` : `${t.days}日前から更新なし。タスクがまだ1つもありません`; };
 
+// 状態ごとの列。見るだけで、動かす操作は無い
+const COLUMN_NAMES = { planned: "これから", active: "進行中", paused: "一時停止", completed: "完了", cancelled: "中止" };
+const COLUMN_STEP = 20;
+const INTENT_NAMES = { active: "進行中", blocked: "進行中（外の事情で停止）", completed: "完了", done: "完了", deferred: "一時停止", paused: "一時停止",
+  cancelled: "中止", pending: "これから", pending_init: "これから", pending_inception: "これから" };
+// 状態が実態とずれている疑いの理由。無ければ空。決まりは「status差」「片づける候補」と同じで、進行中なのにフォルダが無い案件を足す
+function doubts(p) {
+  const out = [];
+  if (p.status_mismatch) out.push(`案件の記録では「${INTENT_NAMES[String(p.intent_status).trim().toLowerCase()] || p.intent_status}」になっています`);
+  if (p.tidy) out.push(tidyText(p));
+  if (p.status === "active" && !p.layer_path) out.push("案件のフォルダが見つからず、今の状態を確認できません");
+  return masked(p) && out.length ? ["画面共有モードのため理由は非表示"] : out;
+}
+function boardSort(a, b) {
+  const byId = a.scope_id.localeCompare(b.scope_id, "en", { numeric: true });
+  return st.sort === "id" ? byId : st.sort === "started" ? (b.start_date || "").localeCompare(a.start_date || "") || -byId : activityCompare(a, b) || byId;
+}
+function cardHtml(p, why, byId) {
+  const parent = byId.get(p.parent_scope), pc = pct(p.progress), a = p.activity;
+  const day = (d) => d.slice(0, 4) === st.data.generated_at.slice(0, 4) ? `${+d.slice(5, 7)}/${+d.slice(8, 10)}` : d.slice(0, 10).replaceAll("-", "/");
+  const sub = masked(p) ? [] : [pc === null ? "" : `タスク ${p.progress.done}/${p.progress.total}`, /^\d{4}-\d\d-\d\d/.test(p.deadline) ? `期限 ${day(p.deadline)}` : p.deadline ? `期限 ${p.deadline}` : "",
+    a?.at ? `${a.kind === "local_save" ? "最後の保存" : "作成"} ${day(a.at)}` : ""].filter(Boolean);
+  return `<button type="button" class="card${why.length ? " doubt" : ""}${st.sel === p.scope_id ? " sel" : ""}" data-sid="${esc(p.scope_id)}" data-testid="board-card">
+    <span class="nm">${esc(pname(p))}</span>
+    <span class="sub">${esc(label(p))}${p.confidential ? " 🔒" : ""}${waitingOf(p.scope_id).length ? ' <span class="badge warn">答え待ち</span>' : ""}</span>
+    ${why.map((w) => `<span class="why">${esc(w)}</span>`).join("")}
+    ${sub.length ? `<span class="sub facts">${sub.map((x) => `<span>${esc(x)}</span>`).join("")}</span>` : ""}
+    ${parent && !masked(p) && !masked(parent) ? `<span class="sub">親の案件: ${esc(parent.name)}</span>` : ""}</button>`;
+}
+function renderBoard() {
+  const byId = new Map(st.data.projects.map((p) => [p.scope_id, p]));
+  const cols = Object.keys(COLUMN_NAMES).map((s) => {
+    const list = st.data.projects.filter((p) => p.status === s && matchesExceptStatus(p)).sort(boardSort).map((p) => ({ p, why: doubts(p) }));
+    return { s, plain: list.filter((x) => !x.why.length), doubt: list.filter((x) => x.why.length) };
+  });
+  const cards = (key, list) => {
+    const n = st.shown[key] || COLUMN_STEP, rest = list.length - n;
+    return list.slice(0, n).map((x) => cardHtml(x.p, x.why, byId)).join("") +
+      (rest > 0 ? `<button type="button" class="more" data-more="${key}" data-testid="board-more">あと${rest}件。次の${Math.min(rest, COLUMN_STEP)}件を表示</button>` : "");
+  };
+  const box = $("rows"), left = box.scrollLeft, f = document.activeElement?.dataset || {};
+  const tops = [...box.querySelectorAll(".col")].map((c) => c.scrollTop);
+  box.innerHTML = `<div class="cols" style="grid-template-columns:${cols.map((c) => c.plain.length + c.doubt.length ? "minmax(230px,1fr)" : "110px").join(" ")}">${cols.map((c) => `
+    <section class="col" data-status="${c.s}" data-testid="board-column">
+      <h2>${COLUMN_NAMES[c.s]}<span class="note">${c.plain.length + c.doubt.length}件</span>${c.doubt.length ? `<button type="button" class="jump" data-jump="${c.s}" data-testid="board-jump">状態を確かめたい案件 ${c.doubt.length}件</button>` : ""}</h2>
+      ${c.plain.length + c.doubt.length ? cards(c.s, c.plain) : '<p class="note">ありません</p>'}
+      ${c.doubt.length ? `<h3 tabindex="-1">状態を確かめたい案件 ${c.doubt.length}件</h3>${cards(c.s + "-doubt", c.doubt)}` : ""}</section>`).join("")}</div>`;
+  box.scrollLeft = left;
+  box.querySelectorAll(".col").forEach((c, i) => { c.scrollTop = tops[i] || 0; });
+  box.querySelectorAll("[data-sid]").forEach((el) => { el.onclick = () => openDetail(el.dataset.sid);
+    if (f.sid === el.dataset.sid) el.focus({ preventScroll: true }); });
+  box.querySelectorAll("[data-jump]").forEach((el) => { el.onclick = () => {
+    const col = el.closest(".col"), h = col.querySelector("h3");
+    col.scrollTop += h.getBoundingClientRect().top - el.closest("h2").getBoundingClientRect().bottom;
+    h.focus({ preventScroll: true }); }; });
+  box.querySelectorAll("[data-more]").forEach((el) => { el.onclick = () => {
+    const k = el.dataset.more, from = st.shown[k] || COLUMN_STEP, next = (k.endsWith("-doubt") ? cols.find((c) => c.s + "-doubt" === k).doubt : cols.find((c) => c.s === k).plain)[from];
+    st.shown[k] = from + COLUMN_STEP; renderList();
+    [...box.querySelectorAll("[data-sid]")].find((x) => x.dataset.sid === next.p.scope_id)?.focus({ preventScroll: true }); }; });
+}
+function closeDetail() {
+  const sid = st.sel;
+  st.sel = null; st.detail = null;
+  $("detail").innerHTML = '<div class="empty">左の一覧から Project を選んでください</div>';
+  renderList();
+  [...$("rows").querySelectorAll("[data-sid]")].find((x) => x.dataset.sid === sid)?.focus({ preventScroll: true });
+}
+
 function renderList() {
   renderWaiting();
+  $("registryMain").className = !boardOn() ? "" : st.sel ? "board open" : "board";
+  if (boardOn()) { renderBoard(); return; }
   const out = [];
   if (grouping()) renderGroups(out); else renderProjects(st.data.projects, 0, out);
   $("rows").innerHTML = out.length ? out.join("") : '<div class="empty">条件に合う Project はありません</div>';
@@ -439,13 +545,20 @@ function renderProjects(list, base, out) {
   for (const r of roots) visit(r, 0);
 }
 
+const closeBar = '<div class="closebar"><button type="button" data-close data-testid="detail-close">詳細を閉じる</button></div>';
+$("detail").onclick = (e) => { if (e.target.closest("[data-close]")) closeDetail(); };
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.isComposing && !e.target.closest?.("input, select") && boardOn() && st.sel && !$("registryMain").hidden) closeDetail(); });
+// 狭い画面では詳細が一覧を覆うので、キーボードの位置も詳細へ移す
+const focusDetail = () => { if (boardOn() && matchMedia("(max-width: 760px)").matches) $("detail").querySelector("[data-close]")?.focus(); };
+
 async function openDetail(sid) {
-  st.sel = sid; renderList();
-  $("detail").innerHTML = '<div class="empty">読み込み中…</div>';
+  st.sel = sid; st.detail = null; renderList();
+  $("detail").innerHTML = closeBar + '<div class="empty">読み込み中…</div>'; focusDetail();
   let d;
   try { d = await api(`/api/projects/${encodeURIComponent(sid)}`); }
-  catch (e) { $("detail").innerHTML = `<div class="empty">読み込みに失敗しました: ${esc(e.message)}</div>`; return; }
-  st.detail = d; renderDetail();
+  catch (e) { if (st.sel === sid) { $("detail").innerHTML = `${closeBar}<div class="empty">読み込みに失敗しました: ${esc(e.message)}</div>`; focusDetail(); } return; }
+  if (st.sel !== sid) return;  // 待つ間に閉じたか、別の案件を開いた
+  st.detail = d; renderDetail(); focusDetail();
 }
 
 function renderDetail() {
@@ -455,7 +568,7 @@ function renderDetail() {
   const byId = new Map(st.data.projects.map((p) => [p.scope_id, p]));
   const link = (s) => { const p = byId.get(s); return p ? `<a href="#" data-go="${esc(s)}">${esc(label(p))}</a>` : esc(s); };
   const copy = (text, tid) => `<span class="copyline"><code>${esc(text)}</code><button data-copy="${esc(text)}" data-testid="${tid}">コピー</button></span>`;
-  $("detail").innerHTML = `
+  $("detail").innerHTML = `${closeBar}
     <div class="note">${m ? esc(d.hash_id) : esc(d.scope_id)} ${d.confidential ? "🔒" : ""}</div>
     <h2 data-testid="detail-title">${m ? "（機密のため非表示）" : esc(d.name)}</h2>
     <div class="goal" data-testid="detail-goal">${m ? "（機密のため非表示）" : esc(d.goal || "（goal なし）")}</div>
@@ -468,7 +581,7 @@ function renderDetail() {
       <dt>進捗</dt><dd>${pc === null ? "タスクなし" : `<span class="ops"><span class="bar"><i style="width:${pc}%"></i></span>${pr.done}/${pr.total}（${pc}%・${pr.source === "backlog" ? "backlog.yaml" : "Registry"} 基準）</span>`}</dd>
       <dt>depth / mode</dt><dd>${esc(d.depth)} / ${esc(d.mode)}</dd>
       ${d.classification && m ? '<dt>分類</dt><dd>（機密のため非表示）</dd>' : ""}
-      ${d.classification && !m ? `<dt>分類</dt><dd>所属: ${esc(clsLabel(d.classification.affiliation) || "未設定")} ／ 種類: ${esc(clsLabel(d.classification.kind) || "未設定")} ／ 実行環境: ${esc(d.classification.executors.join("・") || "未設定")}
+      ${d.classification && !m ? `<dt>分類</dt><dd>所属: ${esc(clsLabel(d.classification.affiliation) || "未設定")} ／ 種類: ${esc(clsLabel(d.classification.kind) || "未設定")} ／ 実行環境: ${esc(d.classification.executors.join("・") || "未設定")}${d.classification.content_handling === "local-only" ? " ／ 中身の扱い: 手元の LLM だけ" : ""}
         <span class="note">（変えるときは intent.yaml の classification を直して classify.py sync）</span></dd>` : ""}
       <dt>作業記録の更新</dt><dd data-testid="detail-activity">${esc(activityText(d))}${m ? "" : `<div class="note">根拠: ${esc(d.activity?.path || d.activity?.source || "不明")}<br>${esc(d.activity_notice || "")}${d.activity?.warnings?.length ? `<br>未確認: ${esc(d.activity.warnings.join(" / "))}` : ""}</div>`}</dd>
       <dt>期間</dt><dd>${esc(d.start_date || "—")} 〜 ${esc(d.deadline || "—")}</dd>
@@ -522,7 +635,7 @@ function changeView() {
 }
 window.addEventListener("hashchange", changeView);
 $("reload").onclick = () => load(true);
-$("groupMode").onchange = (e) => { if (["tree", "program"].includes(e.target.value)) { st.group = e.target.value; savePrefs(); renderList(); } };
+$("groupMode").onchange = (e) => { if (["tree", "program", "board"].includes(e.target.value)) { st.group = e.target.value; savePrefs(); renderList(); } };
 $("sortOrder").onchange = (e) => { if (["updated", "started", "id"].includes(e.target.value)) { st.sort = e.target.value; savePrefs(); renderList(); } };
 $("q").oninput = (e) => { st.q = e.target.value.trim(); renderList(); };
 $("tidyOnly").onclick = () => { st.tidyOnly = !st.tidyOnly; renderHeader(); renderList(); };

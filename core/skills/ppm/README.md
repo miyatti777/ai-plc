@@ -168,3 +168,7 @@ CLI（どれも読むだけ）: `config`・`paths`・`todo`・`first`・`daily`�
 | `ppm-status` | `ppm-todo/waiting_question.py`・`todo_waiting.py` | 答えを待っている質問が出ない |
 | `ppm_state.py` | `ppm-inflight/`・`ppm-todo/`・`ppm-plan/scheduled_today.py` | 動かない |
 | `ppm-close` | `ppm-plan` | 翌日の WillDo を組めない |
+| `ppm-close` | `ppm-business`（と、下の行のもの） | 終業の最後の、業務プロジェクトの状況の文書の更新を何も出さずに飛ばす（ほかは変わらない） |
+| `ppm-consult` | `ppm-todo/`・`ppm-inflight/`・`ppm-status/`・`ppm-plan/` | 動かない（`aipm-guided` が無いときは AIPM の箱の期限だけが出ない） |
+| `ppm-apply` | `ppm-todo/inflight_programs.py` | Registry の私用の名前を、私生活の言葉の確かめに使えない |
+| `ppm-business` | `ppm-todo/inflight_programs.py`・`ppm-apply/ppm_apply.py`・`.claude/db/business_registry.py` | 動かない |

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="inbox-token" content="%TOKEN%">
+<title>決めること</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<a class="skip" href="#stage">本文へ移動</a>
+<header class="top"><h1>決めること</h1><p class="notice" id="notice" role="status"></p></header>
+<main id="stage" tabindex="-1"></main>
+<section class="history" id="history" aria-label="決めたこと"></section>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<dialog id="doc" aria-labelledby="doc-title">
+  <header><h2 id="doc-title"></h2><button type="button" class="btn" data-act="close-doc">閉じる</button></header>
+  <article id="doc-body" class="md" tabindex="0"></article>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>

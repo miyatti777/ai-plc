@@ -509,14 +509,14 @@ class ManifestReleases(Base):
             self.assertEqual(component["package_version"], current)
             self.assertEqual(component["version"], VERSION)
             installed = {p: (root / p).read_bytes() for p, v in tree_snapshot(root).items()
-                         if v["type"] == "file" and ("ai-plc-jev" in p or "-jev.md" in p)}
+                         if v["type"] == "file" and ("ai-plc-jev" in p or "plc-jev-monitor" in p or "-jev.md" in p)}
             expected = {(".claude/ai-plc-jev/" if rel.startswith("scripts/") else ".claude/") + rel: data
                         for rel, data in jev_package_files(REPO).items()}
             self.assertEqual(installed, expected)  # the new release's content, no .bak left behind
             # and it uninstalls completely
             result = uninstall(root, "cc")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertFalse([p for p in tree_snapshot(root) if "ai-plc-jev" in p or "-jev.md" in p])
+            self.assertFalse([p for p in tree_snapshot(root) if "ai-plc-jev" in p or "plc-jev-monitor" in p or "-jev.md" in p])
 
 
     def test_known_releases_lists_the_v180_exp1_files(self) -> None:
@@ -649,7 +649,8 @@ class FromV1140(Base):
                          ".claude/skills/ai-plc/references/three-tiers.md",
                          ".claude/skills/aipm-guided/light.py", ".claude/skills/aipm-guided/shared_stock.py",
                          ".claude/db/aiplc_paths.py", ".claude/db/business_registry.py",
-                         ".claude/db/shared_stock.py", ".cursor/db/business_registry.py"):
+                         ".claude/db/shared_stock.py", ".cursor/db/business_registry.py",
+                         ".claude/db/quick_items.py", ".claude/db/README_quick.md", ".cursor/db/quick_items.py"):
                 self.assertTrue((root / path).is_file(), path)
             layer = root / self.LAYER
             layer.mkdir(parents=True)
