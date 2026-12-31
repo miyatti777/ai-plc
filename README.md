@@ -1041,7 +1041,7 @@ AI-PLC の作業中に、Jev に「前の段階に戻るべき兆しはないか
 ./install.sh --target /path/to/your/project cc --with-jev
 ```
 
-- 現在のcheckoutでは core も同時に 2.10.0 に上がります。上がったかどうかは、`.ai-plc-version` が `2.10.0`、台帳（`.ai-plc-install-manifest`）の `experimental_jev` の `package_version` が `1.12.0-exp.3` になっていることで確かめられます。1.8.1-exp.1・1.8.0-exp.1 からも同じ手順で上げられます
+- 現在のcheckoutでは core も同時に 2.10.1 に上がります。上がったかどうかは、`.ai-plc-version` が `2.10.1`、台帳（`.ai-plc-install-manifest`）の `experimental_jev` の `package_version` が `1.12.0-exp.3` になっていることで確かめられます。1.8.1-exp.1・1.8.0-exp.1 からも同じ手順で上げられます
 - `--with-jev` を付けずに更新すると、core だけが上がり、実験版は前の版のまま残ります。前の版の実験版スキルは core 1.8.1 の時点のもので、Construction を既定で省く変更と自動完走（/goal）に対応していないので、実験版も一緒に上げてください
 - 1.12.0-exp.3 を入れた後に、前の実験版を配る checkout の installer で `--with-jev` を付けると、`[CONFLICT] component downgrade refused: experimental_jev` などの行を出して止まり、何も書き換えません。前の版に戻したいときは、今の checkout で `uninstall.sh cc` してから、前の版の checkout で入れ直します
 
@@ -1050,7 +1050,7 @@ AI-PLC の作業中に、Jev に「前の段階に戻るべき兆しはないか
 - **`/plc-jev-monitor` を足しました。** 未確認の Jev 判定を一覧し、妥当か外れかを記録するスキルです（`.claude/skills/plc-jev-monitor/` に入ります）
 - **ステータス点検:** YAML として読めない計画ファイルがあるとき、件数を出し、「食い違いなし」とは出さないようにしました。`--apply` に `--layer` などを付けたときのエラーには、直し方を足しました
 - **`KNOWN_RELEASES.sha256`:** 1.12.0-exp.2 の配布物のハッシュを足しました
-- Jev の判定は変えていません。現在の core は 2.10.0 ですが、`-jev` のスキルは core 1.12.0 の時点のままです
+- Jev の判定は変えていません。現在の core は 2.10.1 ですが、`-jev` のスキルは core 1.12.0 の時点のままです
 
 それより前の変更（1.12.0-exp.2 など）は CHANGELOG にあります。
 
