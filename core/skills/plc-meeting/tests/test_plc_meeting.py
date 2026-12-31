@@ -199,6 +199,18 @@ class ScanAndWriteTest(Base):
             self.assertEqual(out["written"], [])
         self.assertEqual(len(list((self.root / LAYER / "Documents/mtg").glob("2026-*.md"))), 1)
 
+    def test_copies_written_by_ppm_capture_and_index_are_not_sources(self):
+        for by in ("plc-meeting", "ppm-capture"):
+            self.assertTrue(pm.ms.is_our_copy(f"---\nsource: notes\nimported_by: {by}\n---\n\n本文\n"))
+        self.assertTrue(pm.ms.is_our_copy(pm.ms.INDEX_HEAD))
+        self.assertFalse(pm.ms.is_our_copy("---\ntitle: x\n---\n\nimported_by: ppm-capture\n"))
+
+    def test_same_id_twice_in_config_is_not_used(self):
+        self.cfg("version: 1\nsources:\n  - {id: notes, kind: tactiq_drive, visibility: private, location: {path: notes}}\n"
+                 "  - {id: notes, kind: tactiq_drive, visibility: company, location: {path: notes}}\n")
+        out = self.run_it(write=True)
+        self.assertEqual(out["written"], []); self.assertTrue(any("同じ id" in n for n in out["config_notes"]))
+
     def test_yaml_date_and_undated(self):
         self.intent("scope_id: DEMO-1\nmembership: {read_domain: work}\ninbound:\n  sources: [notes]\n  filters: {keywords: [アンケート], since: 2026-10-01}\n")
         self.note("notes/misc/nodate.md", "アンケート 日付なし\n")

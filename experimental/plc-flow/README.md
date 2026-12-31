@@ -4,23 +4,28 @@
 
 > ⚠️ **アルファ版です。** 定義の書き方・台帳の形は予告なく変わります。
 
-- **installer の対象外です。** `install.sh` では入りません。下の手順で、プロジェクトに手でコピーして使います
+- **AI-PLC のインストーラーで入ります（v2.10.0〜）。** `install.sh` が `tools/plc-flow` に置きます（`--without-apps` を付けたときは入りません）。置くだけで、起動・設定の変更・通信は始まりません
 - 要るもの: Python 3.9 以上と PyYAML（`local: true` のフローは、`pip install --user` で入れた PyYAML を使えません。仮想環境などに入れ、その Python で動かしてください）。llm の工程を使うフローだけ、Claude Code（`claude` コマンド）のログインか、手元の Ollama が要ります
-- 定義を図で見る画面は `experimental/flow-viewer`（コピー先は `tools/FlowViewer/`）です。スキル `/plc-flow` は、この道具の使い方の入口です
+- 定義を図で見る画面は `experimental/flow-viewer`（置き場は `tools/FlowViewer/`）です。スキル `/plc-flow` は、この道具の使い方の入口です
 
 ## 入れ方・外し方
 
-AI-PLC のリポジトリを checkout した場所で、プロジェクトのフォルダを指定してコピーします。
+AI-PLC のリポジトリを checkout した場所で、いつもどおり実行します。更新も同じです。
 
 ```bash
-mkdir -p <プロジェクト>/tools <プロジェクト>/.claude/flows
-cp -R experimental/plc-flow <プロジェクト>/tools/plc-flow
+./install.sh --target <プロジェクト> cc   # Cursor なら cursor、Codex なら codex
+```
+
+フローの定義は自分で置きます。見本を試すなら次のとおりです。
+
+```bash
+mkdir -p <プロジェクト>/.claude/flows
 cp experimental/plc-flow/flows/sample-echo.flow.yaml <プロジェクト>/.claude/flows/
 ```
 
 - 置き場は `<プロジェクト>/tools/plc-flow` にしてください（`runner.py` は2つ上のフォルダをリポジトリのルートとして `.claude/flows/` と `Flow/` を探します）
 - Cursor だけの配置でも、定義の置き場は `.claude/flows/` です
-- 更新するときは、古い `tools/plc-flow` を消してからコピーし直します。外すときは `tools/plc-flow` と、要らなくなった `.claude/flows/` の定義を消します。台帳（`Documents/flow_runs*`）は Layer の記録なので残ります
+- 外すときは、本体ごとなら `uninstall.sh`、アプリだけなら `./install.sh --target <プロジェクト> <入れたときの環境> --without-apps` です（8つともまとめて外れます。自分で足したファイルは残ります）。`.claude/flows/` の定義は、要らなくなったら自分で消します。台帳（`Documents/flow_runs*`）は Layer の記録なので残ります
 
 台帳を付ける Layer の既定と、llm の予算の上限は、`.ai-plc/config.yaml` に書けます。どれも任意です（`ledger_layer` を書かなければ、毎回 `--layer` で指定します）。
 
@@ -180,7 +185,6 @@ python3 tools/plc-flow/runner.py run local-sample --layer <Layer のパス> \
 
 ```bash
 python3 -m unittest discover -s experimental/plc-flow/tests   # AI-PLC のリポジトリで
-python3 -m unittest discover -s tools/plc-flow/tests          # コピーした先で
 ```
 
 一時フォルダの仮リポジトリと偽の `claude` だけで確かめます。本物の `Flow/`・claude・Ollama は使いません。

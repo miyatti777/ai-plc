@@ -2,7 +2,7 @@
 
 > 🏷️ **Type:** reference / **Context:** Stage の実行中に、対象 Layer の進み具合をブラウザに出しておく任意の手順。01-collection〜04-operation の「ライブ表示」の1段落と、Codex の `codex-runtime.md` から参照する
 
-BacklogLive は、`backlog.yaml` からタスクの流れと今の位置を図にする閲覧専用の画面です。installer では入りません。AI-PLC のリポジトリの `experimental/backlog-live` を `tools/BacklogLive` にコピーした人だけが使います（入れ方と画面の見方は `tools/BacklogLive/README.md`）。人への質問・承認・書き込みは伴いません。
+BacklogLive は、`backlog.yaml` からタスクの流れと今の位置を図にする閲覧専用の画面です。v2.10.0 からインストーラーが入れます（`--without-apps` を付けた環境には無い）。画面の見方は `tools/BacklogLive/README.md` にあります。人への質問・承認・書き込みは伴いません。
 
 ## 開く条件
 
@@ -18,7 +18,7 @@ BacklogLive は、`backlog.yaml` からタスクの流れと今の位置を図�
 
 URL は `http://localhost:8770/?layer=<scope_id>`。
 
-1. **動いているかを確かめる:** `curl -s --max-time 2 http://127.0.0.1:8770/api/layers`。JSON が返り、`available` が `true` なら使える（`false` は1つの Layer に固定して起動したもの。`?layer=` は効かない）
+1. **動いているかを確かめる:** `curl -s --max-time 2 http://127.0.0.1:8770/api/layers`。JSON が返り、`available` が `true` で、`root` がこのリポジトリのルートの絶対パス（リンクを解いたもの。`pwd -P`）と同じなら使える（`root` が違う・無いときは、別のプロジェクトか前の版のサーバなので開かない。`false` は1つの Layer に固定して起動したもの。`?layer=` は効かない）
 2. **応答が無ければ起動する:**
    - Claude Code デスクトップで `.claude/launch.json` に `backlog-live` があれば、そのプレビューで起動する。無ければ下と同じ
    - それ以外は、`python3 tools/BacklogLive/server.py --no-browser` をバックグラウンドで起動し、数秒後に 1 をもう一度行う

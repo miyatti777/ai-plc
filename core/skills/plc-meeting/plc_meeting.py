@@ -73,14 +73,6 @@ def to_int(v, fallback: int) -> tuple[int, bool]:
         return fallback, False
 
 
-def was_imported(text: str) -> bool:
-    """plc-meeting が書いたファイル（見出しに imported_by: plc-meeting）か。"""
-    if not text.startswith("---\n"):
-        return False
-    end = text.find("\n---\n", 4)
-    return end > 0 and "\nimported_by: plc-meeting" in text[:end]
-
-
 def date_from_path(path: Path) -> str | None:
     for part in reversed(path.parts):
         if DATE_RE.fullmatch(part):
@@ -132,6 +124,8 @@ def scan_source(root: Path, src: dict, since: str, keywords: list[str], particip
     notes = []
     sid = src["id"]
     kind = src.get("kind")
+    if kind == "drive_connector":
+        return [], [f"{sid}: kind={kind} はここでは探さない（Drive の新着は /ppm-capture inbox で取り込む）"], "unsupported"
     if kind not in ("local_folder", "tactiq_drive"):
         return [], [f"{sid}: kind={kind} はこの版では探さない（手元のフォルダの local_folder・tactiq_drive だけ）"], "unsupported"
     loc = ms.as_dict(src.get("location"))
@@ -175,7 +169,7 @@ def scan_source(root: Path, src: dict, since: str, keywords: list[str], particip
             if why == "too_large":
                 notes.append(f"{sid}: 大きすぎて読まない（{READ_CAP // 1000}KB 超）: {ms.clean_title(p.name)}")
             continue
-        if was_imported(text):
+        if ms.is_our_copy(text):
             continue  # 取り込んだ写しは情報源として読まない
         d = date_of(p_r, text, date_mode)
         if d and d < since:
@@ -241,10 +235,10 @@ def run(root: Path, layer: str, db_path: Path | None, write: bool, max_n: int | 
     since = norm_date(since_arg) or norm_date(filters.get("since")) or (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
     if (since_arg or filters.get("since")) and not (norm_date(since_arg) or norm_date(filters.get("since"))):
         out["notes"].append("since を読めない（YYYY-MM-DD で書く）。lookback_days で代える")
-    target_subdir = str(inbound.get("target_subdir") or defaults["target_subdir"]).rstrip("/")
-    if not target_subdir or target_subdir in (".", "./") or target_subdir.startswith("/") or ".." in Path(target_subdir).parts:
-        out["notes"].append("target_subdir は Layer の中の相対パスだけ。既定を使う"); target_subdir = ms.DEFAULTS["target_subdir"]
-    if not (ldir / target_subdir).resolve().is_relative_to(ldir):
+    target_subdir, note, outside = ms.safe_subdir(ldir, inbound.get("target_subdir"), defaults["target_subdir"])
+    if note:
+        out["notes"].append(note)
+    if outside:
         out["notes"].append(f"書き先（{target_subdir}）がリンクで、この Layer の外を指している。取り込まない"); out["exit_code"] = 2; return out
     domain, why = ms.layer_read_domain(root, ldir, db_path)
     if why.startswith("MISMATCH"):
@@ -256,7 +250,7 @@ def run(root: Path, layer: str, db_path: Path | None, write: bool, max_n: int | 
     run_id = f"plc-meeting-{datetime.now().strftime('%Y%m%d%H%M%S')}"
     existing = ms.read_headers(ldir / target_subdir)
     all_cands = []
-    layer_sources = [s for s in ms.as_list(inbound.get("sources")) if isinstance(s, (str, int))]
+    layer_sources = [str(s) for s in ms.as_list(inbound.get("sources")) if isinstance(s, (str, int))]
     if len(layer_sources) != len(ms.as_list(inbound.get("sources"))):
         out["notes"].append("inbound の sources は id の文字だけを並べる。形の違うものは無視")
     wanted = [sid for sid in layer_sources if not only_sources or sid in only_sources]

@@ -1,4 +1,4 @@
-# plc-meeting の情報源の設定の見本
+# 会議の情報源の設定の見本（plc-meeting と、ppm-capture inbox が使う）
 # .ai-plc/inbound_sources.yaml に写して使う。手元のフォルダの場所が入るので、git で共有しないことを勧める。
 # アカウント名・鍵・トークンは書かない。<...> は自分の環境の値に置き換える。
 version: 1
@@ -12,7 +12,7 @@ defaults:
 
 sources:
   - id: meeting-notes                 # 一意の名前（英小文字・数字・ハイフン）。intent の inbound.sources に書く
-    kind: local_folder                # local_folder | tactiq_drive（この版で探すのはこの2つ）
+    kind: local_folder                # local_folder | tactiq_drive（plc-meeting が探すのはこの2つ） | drive_connector（下の見本）
     enabled: true
     visibility: company               # company（仕事） | private（私的）
     account_binding: work             # どのアカウントの物かを区別するラベル（アカウント名そのものは書かない）
@@ -47,3 +47,18 @@ sources:
       path: "<個人のメモのフォルダ>"
       pattern: "*.md"
       date_from: path
+
+  - id: drive-meetings
+    kind: drive_connector             # Google Drive のフォルダに届く Tactiq の文書。/ppm-capture inbox だけが使う（Drive のコネクタが要る）
+    enabled: false                    # folder_id を入れてから true にする
+    visibility: company
+    account_binding: work
+    location:
+      folder_id: "<Drive のフォルダの ID>"
+    exclude:
+      title_patterns: []              # 題名に含まれていたら、本文を自動で読まない語（既定の語に足す）
+      # sensitive_title_patterns: []  # 既定の語（1on1・人事・評価・面接・経営 など）を、この一覧で置き換える
+      # sensitive_title_regex: []     # 既定の形（2人の名前だけの題名）を、この正規表現で置き換える
+    # routing_hints:                  # 候補を出すときに少し優先する Program・業務プロジェクトの表示名
+    #   programs: []
+    #   business_projects: []

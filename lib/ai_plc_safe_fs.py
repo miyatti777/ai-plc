@@ -175,7 +175,7 @@ class SafeRoot:
     def read_bytes(self, rel: str) -> bytes:
         fd, name = self._open_parent(rel)
         try:
-            file_fd = os.open(name, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0), dir_fd=fd)
+            file_fd = os.open(name, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0), dir_fd=fd)  # never wait on a FIFO
             try:
                 st = os.fstat(file_fd)
                 if not stat.S_ISREG(st.st_mode):
@@ -1074,7 +1074,8 @@ def legacy_state(root: SafeRoot, catalog_content: bytes) -> dict[str, Any]:
 
 
 def plan_install(distribution: Path, root: SafeRoot, migrate_legacy: str | None,
-                 lock_held: bool = False) -> dict[str, Any]:
+                 lock_held: bool = False, without_apps: bool = False) -> dict[str, Any]:
+    import ai_plc_apps as apps  # this module is also run as a script; ai_plc_apps imports it back
     version = secure_source_read(distribution, VERSION_MARKER).decode().strip()
     semver(version)
     entries, payloads = source_files(distribution)
@@ -1106,6 +1107,9 @@ def plan_install(distribution: Path, root: SafeRoot, migrate_legacy: str | None,
                 legacy = legacy_state(root, catalog_content)
             except InstallError as exc:
                 conflicts.append(str(exc))
+    app_plan = apps.select(distribution, root, manifest, {"codex"}, without_apps)
+    entries.update(app_plan["entries"])
+    payloads.update(app_plan["payloads"])
     old_files = (manifest or {}).get("managed_files", {})
     for path, item in entries.items():
         if not root.exists(path):
@@ -1122,6 +1126,8 @@ def plan_install(distribution: Path, root: SafeRoot, migrate_legacy: str | None,
             writes.append(path)
         elif current == item["source_sha256"]:
             preserved.append(path)
+        elif path in app_plan["adopted"]:  # an older hand-made copy of the app
+            writes.append(path)
         else:
             conflicts.append(f"unmanaged file collision: {path}")
 
@@ -1188,6 +1194,8 @@ def plan_install(distribution: Path, root: SafeRoot, migrate_legacy: str | None,
             "inventory_sha256": component_fingerprint(entries, "codex_adapter"),
         },
     }
+    for name in sorted({item["component"] for item in app_plan["entries"].values()}):
+        components[name] = {"version": version, "owners": ["codex"], "inventory_sha256": component_fingerprint(entries, name)}
     if manifest:
         for name, component in components.items():
             old = manifest.get("components", {}).get(name)
@@ -1207,6 +1215,8 @@ def plan_install(distribution: Path, root: SafeRoot, migrate_legacy: str | None,
         owners = set(old.get("owners", []))
         if "codex" not in owners or path in entries:
             continue
+        if apps.is_app(old.get("component")) and owners != {"codex"}:
+            continue  # another environment still uses the app
         if root.exists(path) and sha256(root.read_bytes(path)) != old.get("source_sha256"):
             conflicts.append(f"user-modified stale managed file: {path}")
         else:
@@ -1252,8 +1262,16 @@ def plan_install(distribution: Path, root: SafeRoot, migrate_legacy: str | None,
             continue
         item = new_manifest["managed_files"][path]
         owners = set(item.get("owners", []))
-        if "codex" in owners:
+        if "codex" in owners and apps.is_app(item.get("component")) and owners != {"codex"}:
+            item["owners"] = sorted(owners - {"codex"})
+        elif "codex" in owners:
             del new_manifest["managed_files"][path]
+    for name in app_plan["removing"]:
+        left = {owner for item in new_manifest["managed_files"].values() if item.get("component") == name for owner in item["owners"]}
+        if left:
+            new_manifest["components"][name]["owners"] = sorted(left)
+        else:
+            del new_manifest["components"][name]
     new_manifest["managed_regions"]["AGENTS.md#ai-plc-codex"] = {
         "path": "AGENTS.md", "component": "codex_adapter", "start_marker": CODEX_START,
         "end_marker": CODEX_END, "content_sha256": region_hash, "owners": ["codex"], "protection": None,
@@ -1287,17 +1305,18 @@ def plan_install(distribution: Path, root: SafeRoot, migrate_legacy: str | None,
         "version": version, "entries": entries, "payloads": payloads, "manifest": new_manifest,
         "writes": sorted(set(writes)), "stale_files": sorted(stale_files),
         "preserved": sorted(set(preserved)), "conflicts": sorted(set(conflicts)),
-        "agents": agents_result, "seeds": seeds,
+        "agents": agents_result, "seeds": seeds, "app_notes": app_plan["notes"],
     }
 
 
-def execute_plan(distribution: Path, root: SafeRoot, migrate_legacy: str | None) -> int:
+def execute_plan(distribution: Path, root: SafeRoot, migrate_legacy: str | None, without_apps: bool = False) -> int:
+    import ai_plc_apps as apps
     tx = Transaction(root)
     tx.acquire()
     try:
         validate_or_consume_tombstone(root, mutate=True)
         assert_fresh_transaction_artifacts(root, tx)
-        plan = plan_install(distribution, root, migrate_legacy, lock_held=True)
+        plan = plan_install(distribution, root, migrate_legacy, lock_held=True, without_apps=without_apps)
     except Exception:
         tx.rollback()
         raise
@@ -1335,6 +1354,7 @@ def execute_plan(distribution: Path, root: SafeRoot, migrate_legacy: str | None)
         tx.rollback()
         raise
     print(f"[OK] Codex install committed: {changed} changed file(s)")
+    apps.print_notes(plan["app_notes"], sys.stdout)
     return changed
 
 
@@ -1360,6 +1380,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--plan-only", action="store_true", help="emit the machine-readable plan without changing target")
     p.add_argument("--migrate-legacy", metavar="VERSION", help="explicitly adopt a verified legacy release")
     p.add_argument("--yes", action="store_true", help="confirm a non-interactive legacy migration")
+    p.add_argument("--without-apps", action="store_true",
+                   help="leave out the viewers and tools (removes the ones this installer added)")
     p.add_argument("--backup-modified", action="store_true", help="not supported for Codex-only installs")
     return p
 
@@ -1394,17 +1416,20 @@ def main(argv: list[str] | None = None) -> int:
             recover_if_needed(root)
         else:
             validate_or_consume_tombstone(root, mutate=False)
-        plan = plan_install(distribution, root, args.migrate_legacy)
+        plan = plan_install(distribution, root, args.migrate_legacy, without_apps=args.without_apps)
         summary = {k: plan[k] for k in ("version", "writes", "preserved", "conflicts")}
         if args.dry_run or args.plan_only:
             print(json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True))
+            import ai_plc_apps as apps
+            apps.print_notes(plan["app_notes"], sys.stderr)
             return 1 if plan["conflicts"] else 0
-        execute_plan(distribution, root, args.migrate_legacy)
+        execute_plan(distribution, root, args.migrate_legacy, args.without_apps)
     print("Next: restart Codex if needed, then run $01-collection")
     return 0
 
 
 if __name__ == "__main__":
+    sys.modules["ai_plc_safe_fs"] = sys.modules["__main__"]  # ai_plc_apps must see the same InstallError
     try:
         raise SystemExit(main())
     except InstallError as exc:

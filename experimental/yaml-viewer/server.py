@@ -719,7 +719,7 @@ def make_handler(catalog: Catalog):
                 at = (qs.get("at") or [None])[0]
                 if at is not None and len(at) > MAX_AT:
                     return self._json(400, {"ok": False, "error": "at が長すぎます"})
-                return self._json(200, catalog.find(layer, at))
+                return self._json(200, {**catalog.find(layer, at), "root": str(catalog.repo_root.resolve())})
             if path == "/api/state":
                 try:
                     qs = parse_qs(parts.query, keep_blank_values=False, max_num_fields=4)

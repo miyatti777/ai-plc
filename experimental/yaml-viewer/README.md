@@ -1,18 +1,21 @@
-# experimental/yaml-viewer — YamlViewer（AI-PLC の YAML を読みやすく見る・アルファ版 0.4.0-alpha）
+# experimental/yaml-viewer — YamlViewer（AI-PLC の YAML を読みやすく見る・アルファ版 0.4.1-alpha）
 
 AI-PLC が出す YAML を、エディタの生の文字列ではなく「表＋札」で読むためのローカル専用・閲覧専用のビューアです。何も書きません。127.0.0.1 の中だけで動き、外に送りません。
 
 > ⚠️ **アルファ版です。** 画面・ファイル構成は予告なく変わります。UI は日本語だけです。
 
-- **installer の対象外です。** `install.sh` では入りません。下の手順で、プロジェクトに手でコピーして使います
+- **AI-PLC のインストーラーで入ります（v2.10.0〜）。** `install.sh` が `tools/YamlViewer` に置きます（`--without-apps` を付けたときは入りません）。置くだけで、起動・設定の変更・通信は始まりません
 
 ## 入れ方・外し方
 
+AI-PLC のリポジトリを checkout した場所で、いつもどおり実行します。更新も同じです。
+
 ```bash
-cp -R experimental/yaml-viewer <プロジェクト>/tools/YamlViewer
+./install.sh --target <プロジェクト> cc   # Cursor なら cursor、Codex なら codex
 ```
 
-- 置き場は `<プロジェクト>/tools/YamlViewer` にしてください（`server.py` は2つ上のフォルダをリポジトリのルートとして `Flow/` を探します）。外すときはこのフォルダを消すだけです
+- 置き場は `<プロジェクト>/tools/YamlViewer` にしてください（`server.py` は2つ上のフォルダをリポジトリのルートとして `Flow/` を探します）
+- 外すときは、本体ごとなら `uninstall.sh`、アプリだけなら `./install.sh --target <プロジェクト> <入れたときの環境> --without-apps` です（8つともまとめて外れます。自分で足したファイルは残ります）
 - Claude Code デスクトップの右ペインで使うなら、プロジェクトの `.claude/launch.json` の `configurations` に次を足します
 
 ```json
@@ -90,7 +93,7 @@ python3 tools/YamlViewer/server.py
 | 道具 | 見るもの | かぶらない点 |
 | --- | --- | --- |
 | **YamlViewer（これ。ブラウザ／右ペイン）** | 箱の registers・Layer の intent/context/backlog を「読む」 | 書かない。図は作らない |
-| BacklogLive（`experimental/backlog-live`。コピー先は `tools/BacklogLive/`、8770） | backlog.yaml の進み具合を図（流れ・いま）で見る | backlog の図はこちら。YamlViewer の「タスク」のタブからリンクで飛ぶ |
+| BacklogLive（`experimental/backlog-live`。置き場は `tools/BacklogLive/`、8770） | backlog.yaml の進み具合を図（流れ・いま）で見る | backlog の図はこちら。YamlViewer の「タスク」のタブからリンクで飛ぶ |
 | Registry ビューア（`experimental/registry-viewer`、8765） | Registry DB の projects の一覧と詳細 | DB を見る道具。YAML のファイルは読まない |
 | registers への追記 | `pm-issue`・`pm-todo`・`pm-hypothesis`・`pm-question`・`pm-mvp`・`pm-stakeholder`、WBS と ToDo をまとめて合わせるのは `pm-sheets`、保存した箱は `package.py` の改訂の操作 | 書くのはこちら。YamlViewer は読むだけ |
 
@@ -112,7 +115,6 @@ python3 tools/YamlViewer/server.py
 
 ```bash
 python3 -m unittest discover -s experimental/yaml-viewer/tests   # AI-PLC のリポジトリで
-python3 -m unittest discover -s tools/YamlViewer/tests           # コピーした先で
 ```
 
 合成の箱を一時フォルダに作って、両方の形の検出・`--path`・壊れた YAML の保持・GET 以外の拒否・Host の検査・Layer の指定（起動後にできた箱、箱の無い Layer、読めない ID の拒否）・全部の月の走査と走査の間隔・検索・同じ scope_id の候補と at・動かした Layer を確かめます。本物の箱には触りません。

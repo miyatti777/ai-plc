@@ -86,7 +86,8 @@ sys.path.insert(0, str(Path(dist) / "lib"))
 import ai_plc_safe_fs as safe, ai_plc_multi_env as multi
 with safe.SafeRoot(Path(target)) as root:
     if action == "install":
-        plan = multi.build_install_plan(Path(dist), root, mode)
+        extra = {"without_apps": True} if hasattr(multi, "apps") else {}
+        plan = multi.build_install_plan(Path(dist), root, mode, **extra)
         plan["payloads"] = {k: hashlib.sha256(v).hexdigest() for k, v in plan["payloads"].items()}
         plan["regions"] = {k: hashlib.sha256(v).hexdigest() for k, v in plan["regions"].items()}
         plan["seeds"] = {k: hashlib.sha256(v).hexdigest() for k, v in plan["seeds"].items()}
@@ -203,7 +204,7 @@ def script_env() -> dict[str, str]:
 
 
 class DefaultBehaviourUnchanged(unittest.TestCase):
-    """Without --with-jev every plan and every result equals the pre-change installer."""
+    """Without --with-jev and with --without-apps every plan and every result equals the pre-change installer."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -218,10 +219,10 @@ class DefaultBehaviourUnchanged(unittest.TestCase):
         for mode in MODES:
             with self.subTest(state=label, mode=mode, action="install"):
                 old = install(self.old, root, mode, "--dry-run")
-                new = install(REPO, root, mode, "--dry-run")
+                new = install(REPO, root, mode, "--dry-run", "--without-apps")
                 self.assertEqual((old.returncode, old.stdout, old.stderr), (new.returncode, new.stdout, new.stderr))
                 old_plan = install(self.old, root, mode, "--plan-only")
-                new_plan = install(REPO, root, mode, "--plan-only")
+                new_plan = install(REPO, root, mode, "--plan-only", "--without-apps")
                 self.assertEqual((old_plan.returncode, old_plan.stdout), (new_plan.returncode, new_plan.stdout))
             if mode != "codex":  # install.sh codex goes through the unchanged safe_fs planner
                 with self.subTest(state=label, mode=mode, action="install-direct"):
@@ -254,9 +255,9 @@ class DefaultBehaviourUnchanged(unittest.TestCase):
     def test_plans_with_jev_already_installed(self) -> None:
         # A later install without the flag leaves the experimental package alone (untouched component).
         with target_repo() as root:
-            self.assertEqual(install(REPO, root, "cc", "--with-jev").returncode, 0)
+            self.assertEqual(install(REPO, root, "cc", "--with-jev", "--without-apps").returncode, 0)
             old = install(self.old, root, "cc", "--dry-run")
-            new = install(REPO, root, "cc", "--dry-run")
+            new = install(REPO, root, "cc", "--dry-run", "--without-apps")
             self.assertEqual((old.returncode, old.stdout), (new.returncode, new.stdout))
             self.assertEqual(direct_plan(self.old, root, "install", "cc"), direct_plan(REPO, root, "install", "cc"))
 
@@ -266,7 +267,7 @@ class DefaultBehaviourUnchanged(unittest.TestCase):
                 for step in ("install", "reinstall", "uninstall"):
                     action = uninstall if step == "uninstall" else install
                     old = action(self.old, old_root, mode)
-                    new = action(REPO, new_root, mode)
+                    new = action(REPO, new_root, mode, *([] if step == "uninstall" else ["--without-apps"]))
                     self.assertEqual(old.returncode, new.returncode, (step, old.stderr, new.stderr))
                     self.assertEqual(normalized_tree(old_root), normalized_tree(new_root), step)
                     if (old_root / ".ai-plc-install-manifest").exists():
@@ -866,12 +867,12 @@ multi.main(["install", "cc", "--target", target])
         with baseline_distribution() as old:
             for state in ("fresh", "uninstalled", "codex"):
                 with self.subTest(state=state), target_repo() as old_root, target_repo() as new_root:
-                    for root, dist in ((old_root, old), (new_root, REPO)):
+                    for root, dist, extra in ((old_root, old, ()), (new_root, REPO, ("--without-apps",))):
                         if state == "uninstalled":
-                            assert install(dist, root, "cc").returncode == 0
+                            assert install(dist, root, "cc", *extra).returncode == 0
                             assert uninstall(dist, root, "cc").returncode == 0
                         elif state == "codex":
-                            assert install(dist, root, "codex").returncode == 0
+                            assert install(dist, root, "codex", *extra).returncode == 0
                     for mode in ("cc", "both", "all"):
                         old_result, new_result = uninstall(old, old_root, mode), uninstall(REPO, new_root, mode)
                         self.assertEqual((old_result.returncode, old_result.stdout, old_result.stderr),

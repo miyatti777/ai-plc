@@ -889,6 +889,7 @@ class FollowTest(unittest.TestCase):
             self.assertEqual(get("/api/state?unknown=1")[1]["mode"], "follow")
             status, body = get("/api/layers")
             self.assertEqual((status, body["available"]), (200, True))
+            self.assertTrue(Path(body["root"]).is_absolute())
             status, _ = get("/api/state?" + "&".join(f"k{i}=1" for i in range(20)))
             self.assertEqual(status, 400)
         finally:

@@ -4,18 +4,20 @@
 
 > ⚠️ **アルファ版です。** 画面・ファイル構成は予告なく変わります。UI は日本語だけです。
 
-- **installer の対象外です。** `install.sh` では入りません。下の手順で、プロジェクトに手でコピーして使います
-- 要るもの: Python 3.9 以上と PyYAML。フローを実行するなら、`experimental/plc-flow` も入れてください
+- **AI-PLC のインストーラーで入ります（v2.10.0〜）。** `install.sh` が `tools/FlowViewer` に置きます（`--without-apps` を付けたときは入りません）。置くだけで、起動・設定の変更・通信は始まりません
+- 要るもの: Python 3.9 以上と PyYAML。フローの実行には `tools/plc-flow`（同じインストーラーで入ります）を使います
 - 127.0.0.1 でだけ待ち受け、CDN なども読み込みません
 
 ## 入れ方・外し方
 
+AI-PLC のリポジトリを checkout した場所で、いつもどおり実行します。更新も同じです。
+
 ```bash
-cp -R experimental/flow-viewer <プロジェクト>/tools/FlowViewer
+./install.sh --target <プロジェクト> cc   # Cursor なら cursor、Codex なら codex
 ```
 
-- 置き場は `<プロジェクト>/tools/FlowViewer` にしてください（`server.py` は2つ上のフォルダをリポジトリのルートとして `.claude/flows/` を探します）。`tools/` が無ければ先に作ります
-- 更新するときは、古い `tools/FlowViewer` を消してからコピーし直します。外すときは `tools/FlowViewer` を消すだけです
+- 置き場は `<プロジェクト>/tools/FlowViewer` にしてください（`server.py` は2つ上のフォルダをリポジトリのルートとして `.claude/flows/` を探します）。
+- 外すときは、本体ごとなら `uninstall.sh`、アプリだけなら `./install.sh --target <プロジェクト> <入れたときの環境> --without-apps` です（8つともまとめて外れます。自分で足したファイルは残ります）
 - Claude Code デスクトップの右ペインで使うなら、プロジェクトの `.claude/launch.json` の `configurations` に次を足します
 
 ```json
@@ -64,7 +66,6 @@ python3 tools/FlowViewer/server.py --allow-run   # 画面から実行もでき�
 
 ```bash
 python3 -m unittest discover -s experimental/flow-viewer/tests   # AI-PLC のリポジトリで
-python3 -m unittest discover -s tools/FlowViewer/tests           # コピーした先で
 ```
 
 一時フォルダの仮リポジトリで確かめます。実行のテストは、隣の `plc-flow` の runner をコピーして動かします（隣に無ければ省略）。画面のテストには `node` を使います（無ければ省略）。

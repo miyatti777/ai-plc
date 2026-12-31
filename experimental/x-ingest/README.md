@@ -5,18 +5,18 @@ X API v2 で取得した、1つのアカウントの投稿の一覧（JSON）を
 > ⚠️ **アルファ版です。** ファイルの形・引数は予告なく変わります。
 
 - **X には接続しません。取得の機能は入っていません。** 取得は、利用者が自分の X API の認証で行い、保存した JSON をこの道具に渡します。鍵やトークンは受け取らず、読みもしません
-- **installer の対象外です。** `install.sh` では入りません。下の手順で、プロジェクトに手でコピーして使います
+- **AI-PLC のインストーラーで入ります（v2.10.0〜）。** `install.sh` が `tools/XIngest` に置きます（`--without-apps` を付けたときは入りません）。置くだけで、起動・設定の変更・通信は始まりません
 - 必要なもの: Python 3.9 以上（標準ライブラリだけ）。`apply_inbox.py` は macOS・Linux で動きます（ファイルのロックに `fcntl` を使うため）
 
 ## 入れ方・外し方
 
-AI-PLC のリポジトリを checkout した場所で、プロジェクトのフォルダを指定してコピーします。
+AI-PLC のリポジトリを checkout した場所で、いつもどおり実行します。更新も同じです。
 
 ```bash
-cp -R experimental/x-ingest <プロジェクト>/tools/XIngest
+./install.sh --target <プロジェクト> cc   # Cursor なら cursor、Codex なら codex
 ```
 
-更新するときは、古い `tools/XIngest` を消してからコピーし直します。外すときは `tools/XIngest` を消すだけです（取り込んだデータは、引数で渡した保存先に残ります）。
+外すときは、本体ごとなら `uninstall.sh`、アプリだけなら `./install.sh --target <プロジェクト> <入れたときの環境> --without-apps` です（8つともまとめて外れます。自分で足したファイルは残ります）。取り込んだデータは、引数で渡した保存先に残ります。
 
 ## 渡す JSON の形
 
@@ -134,7 +134,6 @@ python3 tools/XIngest/apply_inbox.py \
 
 ```bash
 python3 -m unittest discover -s experimental/x-ingest/tests   # AI-PLC のリポジトリで
-python3 -m unittest discover -s tools/XIngest/tests           # コピーした先で
 ```
 
 架空の投稿を一時フォルダに作って検証します。ネットワークには接続しません。
