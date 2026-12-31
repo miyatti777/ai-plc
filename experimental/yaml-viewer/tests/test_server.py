@@ -366,6 +366,7 @@ class ServerTest(unittest.TestCase):
 
     def test_find_rejects_bad_and_unknown(self):
         st, body = self.get("/api/find?layer=L-does-not-exist"); j = json.loads(body)
+        self.assertTrue(Path(j["root"]).is_absolute())
         self.assertEqual(st, 200); self.assertFalse(j["ok"]); self.assertIn("見つかりません", j["error"])
         for bad in ("", "..%2F..%2Fetc", "%2FUsers%2Fx", "a%20b", "L-" + "x" * 90):
             st, _ = self.get(f"/api/find?layer={bad}"); self.assertEqual(st, 400, bad)

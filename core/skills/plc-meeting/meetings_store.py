@@ -1,4 +1,4 @@
-"""meetings_store — Layer の Documents/meetings に会議の記録を置く部品（plc_meeting.py が使う）。
+"""meetings_store — Layer の Documents/meetings に会議の記録を置く部品（plc_meeting.py と、ppm-capture の intake.py・drive_inbox.py が使う）。
 
 - 1会議＝1ファイル。先頭の見出し（frontmatter）に情報源 id・item_id・hash など。元 URL・絶対パス・アカウントは書かない
 - 「もう書いたか」は書き先の Layer にあるファイルの見出しで決める。台帳 .ai-plc/inbound_ledger.jsonl は記録で、消しても判定は変わらない
@@ -39,8 +39,8 @@ class Locked(Exception):
 
 
 @contextlib.contextmanager
-def workspace_lock(root: Path):
-    """ワークスペース共通の lock。取れなければ Locked。"""
+def workspace_lock(root: Path, wait: bool = False):
+    """ワークスペース共通の lock。取れなければ Locked（wait=True なら空くまで待つ）。"""
     if fcntl is None:
         yield
         return
@@ -49,7 +49,7 @@ def workspace_lock(root: Path):
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
     try:
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(fd, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
         except BlockingIOError as e:
             raise Locked(str(path)) from e
         os.write(fd, f"{os.getpid()} {now_iso()}\n".encode()) if os.lseek(fd, 0, os.SEEK_END) == 0 else None
@@ -114,8 +114,9 @@ def as_list(v) -> list:
 def load_config(root: Path) -> dict:
     """設定が無い・読めない・版が違うときは {} を返し、notes に理由を1行入れる（止めない）。"""
     path = root / CONFIG_REL
-    out = {"defaults": dict(DEFAULTS), "sources": {}, "notes": []}
+    out = {"defaults": dict(DEFAULTS), "sources": {}, "notes": [], "unreadable": True}   # 最後まで読めたときだけ False
     if not path.exists():
+        out["unreadable"] = False
         out["notes"].append("取り込み元の設定なし（.ai-plc/inbound_sources.yaml が無い）")
         return out
     try:
@@ -132,13 +133,21 @@ def load_config(root: Path) -> dict:
     d = dict(DEFAULTS)
     d.update({k: v for k, v in as_dict(data.get("defaults")).items() if k in DEFAULTS and v is not None})
     out["defaults"] = d
+    out["unreadable"] = False
+    twice = set()
     for s in as_list(data.get("sources")):
         if not isinstance(s, dict) or not s.get("id"):
             continue
         if not isinstance(s["id"], (str, int)):
             out["notes"].append("設定の sources に、id の形が違うものがある（文字で書く）。読まずに続ける")
             continue
-        out["sources"][s["id"]] = s
+        sid = str(s["id"])   # 数字の id も文字にそろえる（コマンドの引数・intent の sources と同じ形で引けるように）
+        if sid in out["sources"]:
+            twice.add(sid)
+        out["sources"][sid] = {**s, "id": sid}
+    for sid in sorted(twice):   # どちらの visibility が正しいか決められないので、どちらも使わない
+        del out["sources"][sid]
+        out["notes"].append(f"設定の sources に同じ id が2つある（{sid}）。どちらも使わない")
     return out
 
 
@@ -471,6 +480,27 @@ def plan_write(existing: list[dict], rec: MeetingRecord) -> tuple[str, str, dict
 
 # --- index と台帳 --------------------------------------------------------
 
+def safe_subdir(layer_dir: Path, value, default) -> tuple[str, str | None, bool]:
+    """会議の置き場（Layer の中の相対パス）を決める。(使う相対パス, 既定に代えたときの案内, Layer の外を指すか)。
+    plc-meeting と ppm-capture が同じ場所に書くよう、両方ともこれを使う。"""
+    note = None
+    sub = str(value or default or "").strip().rstrip("/")
+    if sub in ("", ".") or sub.startswith("/") or ".." in Path(sub).parts or (layer_dir / sub).resolve() == layer_dir.resolve():
+        note = "target_subdir は Layer の中の相対パスだけ。既定を使う"
+        sub = DEFAULTS["target_subdir"]
+    return sub, note, not (layer_dir / sub).resolve().is_relative_to(layer_dir.resolve())
+
+
+def is_our_copy(text: str) -> bool:
+    """取り込みで書いたファイル（plc-meeting・ppm-capture の会議と、その一覧の index.md）か。情報源としては読まない。"""
+    if text.startswith(INDEX_HEAD.split("\n", 1)[0]):
+        return True
+    if not text.startswith("---\n"):
+        return False
+    end = text.find("\n---\n", 4)
+    return end > 0 and re.search(r"^imported_by: (?:plc-meeting|ppm-capture)\s*$", text[:end], re.M) is not None
+
+
 INDEX_HEAD = "# 会議の一覧（Documents/meetings）\n\n| 日付 | 題名 | 情報源 | 版 | 本文 | ファイル |\n| --- | --- | --- | --- | --- | --- |\n"
 
 
@@ -578,7 +608,7 @@ def write_meeting(root: Path, target_dir: Path, layer_scope: str | None, rec: Me
 # --- Tactiq の形 ------------------------------------------------
 
 TACTIQ_URL = re.compile(r"https?://app\.tactiq\.io/\S*?/r/([A-Za-z0-9_-]+)")
-TACTIQ_DATE = re.compile(r"^Date:\s*(.+)$", re.M)
+TACTIQ_DATE = re.compile(r"^[*_ \t]*Date[*_]*[ \t]*:[*_ \t]*(.+?)[*_ \t]*$", re.M)   # 「**Date:** …」の形も読む
 
 
 def parse_tactiq(text: str) -> tuple[str | None, str | None, str]:

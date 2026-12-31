@@ -4,16 +4,16 @@ AI の質問、確認を待っている成果、止まった案件をブラウ�
 
 > ⚠️ **アルファ版です。** 画面・記録の形・ファイル構成は予告なく変わります。UI は日本語だけです。
 
-- **installer の対象外です。** `install.sh` では入りません。下の手順で、プロジェクトに手でコピーして使います
+- **AI-PLC のインストーラーで入ります（v2.10.0〜）。** `install.sh` が `.claude/db/decision_inbox` に置きます（`--without-apps` を付けたときは入りません。Claude Code を入れるとき（`cc`・`both`・`all`）だけ）。置くだけで、起動・設定の変更・通信は始まりません
 - **外部送信はありません。** 127.0.0.1 でだけ待ち受け、CDN なども読み込みません
 - macOS と Linux で、Python 3.9 以上が要ります。成果と止まった案件を出すには pyyaml も要ります。質問に答えられるのは Claude Code の会話だけです
 
 ## 入れ方・外し方
 
-AI-PLC のリポジトリを checkout した場所で、プロジェクトのフォルダを指定してコピーします（フォルダの名前は `decision_inbox` にしてください。hook と `/ppm-audit` がこの場所を見ます）。
+AI-PLC のリポジトリを checkout した場所で、いつもどおり実行します。更新も同じです。
 
 ```bash
-cp -R experimental/decision-inbox <プロジェクト>/.claude/db/decision_inbox
+./install.sh --target <プロジェクト> cc
 ```
 
 プロジェクトのフォルダで、質問を画面に送る hook を入れます。先に何が変わるかを表示し、確かめてから `--write` を付けます。**設定を変えるので、AI に任せず自分で実行してください。**
@@ -26,8 +26,8 @@ python3 .claude/db/decision_inbox/setup.py --write
 - 書き換えるのは、プロジェクトの `.claude/settings.local.json` の `hooks` だけです。ほかの hook と設定は残し、書く前に控えを作ります。このファイルは PC ごとの設定なので、git に入れないでください
 - そのプロジェクトの Claude Code の全部の会話に効きます。今動いている会話にも、すぐ効くことがあります
 - hook には、`setup.py` を動かした python3 の場所が入ります。python を入れ替えたら、もう一度 `--write` を実行してください（見つからない間は hook が何もせず、質問は会話の中に今までどおり出ます）
-- 更新するときは、古い `decision_inbox` を消してからコピーし直します。hook はそのまま使えます
-- 外すときは `python3 .claude/db/decision_inbox/setup.py --remove` を実行してから、`.claude/db/decision_inbox` を消します
+- 更新しても、hook はそのまま使えます
+- 外すときは `python3 .claude/db/decision_inbox/setup.py --remove` を実行します。道具も外すときは、その後に `./install.sh --target <プロジェクト> cc --without-apps` です（アプリ8つがまとめて外れます。`.claude/db/decision_inbox` に残った自分の記録は、要らなければ消します）
 
 ## 起動と停止
 

@@ -10,6 +10,7 @@ description: AI-PLC の1つの案件（Layer）に、設定した手元のフォ
 1つの Layer を起点に、ワークスペース共通の設定 `.ai-plc/inbound_sources.yaml` に書いた情報源（手元のフォルダ）から、その Layer に関連する会議を探し、`Documents/meetings/` に1会議1ファイルで置く。使うと決めた Layer だけで動き、設定しなければ何も変わらない。
 
 - 探すのは**手元のフォルダにある Markdown**だけ。Notion・Google Drive などの外のサービスには接続しない（同期や書き出しで手元に置かれたファイルなら読める）
+- Google Drive のフォルダに届く会議を一覧にして案件へ振り分けるのは `/ppm-capture inbox`（設定ファイルは同じ。`kind: drive_connector`）。渡した文字起こしの案件を当てるのも `/ppm-capture`
 - 1行の「やること」の記録は `/ppm-capture`、外のサービスから案件の候補を集めるのは `/ppm-scan`。このスキルは案件が決まっているときに会議を集める
 
 ## 初めて使うとき

@@ -790,7 +790,7 @@ class Follower:
                 if counts.get(sid, 0) > 1:
                     row["at"] = row["rel"]  # 同じ scope_id が複数あるときは一覧から1回で選べるように
                 out.append(row)
-        return {"available": True, "layers": out, "total": len(rows)}
+        return {"available": True, "root": str(self.repo_root.resolve()), "layers": out, "total": len(rows)}
 
     def pinned_state(self, scope_id: str, at: Optional[str]) -> dict:
         now_iso = datetime.now().astimezone().isoformat(timespec="seconds")

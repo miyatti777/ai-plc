@@ -1,6 +1,6 @@
 ---
 name: plc-flow
-description: 決まった手順のフロー（.claude/flows/ の YAML 定義）を探し、名前で指定して順番どおりに実行する。gate で止まった run の再開と、新しいフローの作成も扱う。「フローの一覧を見せて」「◯◯のフローを流して」「この手順をフローにして」「/plc-flow」で使う。experimental/plc-flow を手でコピーしたときだけ使える。
+description: 決まった手順のフロー（.claude/flows/ の YAML 定義）を探し、名前で指定して順番どおりに実行する。gate で止まった run の再開と、新しいフローの作成も扱う。「フローの一覧を見せて」「◯◯のフローを流して」「この手順をフローにして」「/plc-flow」で使う。ランナーはインストーラーが入れる（--without-apps の環境には無い）。
 ---
 
 # plc-flow（決まった手順のフロー）
@@ -11,7 +11,7 @@ description: 決まった手順のフロー（.claude/flows/ の YAML 定義）�
 
 ## 前提
 
-ランナーはアルファ版で、installer では入らない。`tools/plc-flow/runner.py` が無ければ「AI-PLC リポジトリの `experimental/plc-flow` を `tools/plc-flow` にコピーすると使えます（手順は同 README）」と伝えて止める。代わりに同じ手順を手で実行しない。
+ランナーはアルファ版で、v2.10.0 からインストーラーが入れる。`tools/plc-flow/runner.py` が無ければ「AI-PLC のインストーラーを `--without-apps` なしで実行すると使えます」と伝えて止める。代わりに同じ手順を手で実行しない。
 
 ## 探す
 
@@ -72,7 +72,7 @@ python3 tools/plc-flow/runner.py run <フロー名> --resume <run_id> --layer <�
 
 ## 画面で見る
 
-`tools/FlowViewer/server.py` があれば `python3 tools/FlowViewer/server.py` で、定義の図と最近の実行を `http://127.0.0.1:8773/` で見られる。無ければ、AI-PLC リポジトリの `experimental/flow-viewer` を `tools/FlowViewer` にコピーすると使えると伝える。画面からの実行は、利用者が自分の端末で `--allow-run` を付けて起動し、端末に出た URL（`#token=` の付いたもの）を開いたときだけできる。この URL を会話に貼らせない。
+`tools/FlowViewer/server.py` があれば `python3 tools/FlowViewer/server.py` で、定義の図と最近の実行を `http://127.0.0.1:8773/` で見られる。無ければ、AI-PLC のインストーラーを `--without-apps` なしで実行すると使えると伝える。画面からの実行は、利用者が自分の端末で `--allow-run` を付けて起動し、端末に出た URL（`#token=` の付いたもの）を開いたときだけできる。この URL を会話に貼らせない。
 
 ## 注意
 

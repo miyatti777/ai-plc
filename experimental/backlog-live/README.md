@@ -1,22 +1,22 @@
-# experimental/backlog-live — BacklogLive（AI-PLC の進み具合をライブで見る・アルファ版 0.1.0-alpha）
+# experimental/backlog-live — BacklogLive（AI-PLC の進み具合をライブで見る・アルファ版 0.1.1-alpha）
 
 AI-PLC の Layer の `backlog.yaml` を読んで、タスク全体と「いまどこをやっているか」を図で表示するローカル専用のビューアです。backlog を保存すると、ページを再読込しなくても数秒で表示が変わります。Claude Code デスクトップの右側（ブラウザペイン）に出しっぱなしにして使う想定です。
 
 > ⚠️ **アルファ版です。** 画面・ファイル構成は予告なく変わります。UI は日本語だけです。
 
-- **installer の対象外です。** `install.sh` では入りません。下の手順で、プロジェクトに手でコピーして使います
+- **AI-PLC のインストーラーで入ります（v2.10.0〜）。** `install.sh` が `tools/BacklogLive` に置きます（`--without-apps` を付けたときは入りません）。置くだけで、起動・設定の変更・通信は始まりません
 - **閲覧専用で、外部送信はありません。** 127.0.0.1 でだけ待ち受け、CDN なども読み込みません
 
 ## 入れ方・外し方
 
-AI-PLC のリポジトリを checkout した場所で、プロジェクトのフォルダを指定してコピーします。
+AI-PLC のリポジトリを checkout した場所で、いつもどおり実行します。更新も同じです。
 
 ```bash
-cp -R experimental/backlog-live <プロジェクト>/tools/BacklogLive
+./install.sh --target <プロジェクト> cc   # Cursor なら cursor、Codex なら codex
 ```
 
-- 置き場は `<プロジェクト>/tools/BacklogLive` にしてください（`server.py` は2つ上のフォルダをリポジトリのルートとして `Flow/` を探します。AI-PLC の Stage の本文もこの場所を見ます）。`tools/` が無ければ先に作ります
-- 更新するときは、古い `tools/BacklogLive` を消してからコピーし直します。外すときは `tools/BacklogLive` を消すだけです
+- 置き場は `<プロジェクト>/tools/BacklogLive` にしてください（`server.py` は2つ上のフォルダをリポジトリのルートとして `Flow/` を探します。AI-PLC の Stage の本文もこの場所を見ます）。
+- 外すときは、本体ごとなら `uninstall.sh`、アプリだけなら `./install.sh --target <プロジェクト> <入れたときの環境> --without-apps` です（8つともまとめて外れます。自分で足したファイルは残ります）
 - Claude Code デスクトップの右ペインで使うなら、プロジェクトの `.claude/launch.json` の `configurations` に次を足します（ファイルが無ければ `{"version": "0.0.1", "configurations": [ … ]}` の形で作ります）
 
 ```json
@@ -132,7 +132,6 @@ python3 tools/BacklogLive/server.py
 
 ```bash
 python3 -m unittest discover -s experimental/backlog-live/tests   # AI-PLC のリポジトリで
-python3 -m unittest discover -s tools/BacklogLive/tests           # コピーした先で
 ```
 
 仮の Layer と仮の `Flow/` を一時フォルダに作って検証します。実際の backlog は書き換えません。

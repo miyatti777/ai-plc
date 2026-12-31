@@ -15,6 +15,7 @@ import subprocess
 import sys
 from typing import Any
 
+import ai_plc_apps as apps
 import ai_plc_safe_fs as safe
 
 
@@ -324,7 +325,8 @@ def manifest_from_legacy(legacy: dict[str, Any], versions: dict[str, str]) -> di
 
 def build_install_plan(distribution: Path, root: safe.SafeRoot, mode: str,
                        migrate_legacy: str | None = None, lock_held: bool = False,
-                       with_jev: bool = False, backup_modified: bool = False) -> dict[str, Any]:
+                       with_jev: bool = False, backup_modified: bool = False,
+                       without_apps: bool = False) -> dict[str, Any]:
     environments = ENVIRONMENTS[mode]
     if with_jev and "cc" not in environments:
         raise safe.InstallError(JEV_ONLY_CC)
@@ -411,6 +413,9 @@ def build_install_plan(distribution: Path, root: safe.SafeRoot, mode: str,
                     legacy_missing = [k for r in adopted.values() for k in r["match"]["missing"]]
     if manifest and manifest.get("status") == "detached":
         conflicts.append("manifest is detached; resolve residuals before install")
+    app_plan = apps.select(distribution, root, manifest, environments, without_apps, backup_modified)
+    entries.update(app_plan["entries"])
+    payloads.update(app_plan["payloads"])
     old_files = (manifest or {}).get("managed_files", {})
     for path, item in entries.items():
         if not root.exists(path):
@@ -426,6 +431,8 @@ def build_install_plan(distribution: Path, root: safe.SafeRoot, mode: str,
                 writes.append(path)
         elif current == item["source_sha256"]:
             preserved.append(path)
+        elif path in app_plan["adopted"]:  # an older hand-made copy of the app
+            writes.append(path)
         elif user_change(path, "unmanaged file collision", f"unmanaged file collision: {path}"):
             writes.append(path)
 
@@ -554,7 +561,7 @@ def build_install_plan(distribution: Path, root: safe.SafeRoot, mode: str,
         item["owners"] = sorted(set(old_owners) | set(item["owners"]))
         new_manifest["managed_files"][path] = item
     new_manifest["managed_regions"].update(region_specs)
-    touched_components = {item["component"] for item in entries.values()} | {item["component"] for item in region_specs.values()}
+    touched_components = {item["component"] for item in entries.values()} | {item["component"] for item in region_specs.values()} | app_plan["removing"]
     stale_files: list[str] = []
     for path, old in list(new_manifest["managed_files"].items()):
         if old.get("component") not in touched_components or path in entries:
@@ -575,6 +582,9 @@ def build_install_plan(distribution: Path, root: safe.SafeRoot, mode: str,
     for component in touched_components:
         owners = sorted({owner for item in new_manifest["managed_files"].values() if item["component"] == component for owner in item["owners"]} |
                         {owner for item in new_manifest["managed_regions"].values() if item["component"] == component for owner in item["owners"]})
+        if component in app_plan["removing"] and not owners:
+            del new_manifest["components"][component]
+            continue
         updated = {
             "version": version, "owners": owners,
             "inventory_sha256": component_hash(new_manifest["managed_files"], new_manifest["managed_regions"], component),
@@ -616,6 +626,8 @@ def build_install_plan(distribution: Path, root: safe.SafeRoot, mode: str,
         "manifest": new_manifest, "writes": sorted(set(writes)), "preserved": sorted(set(preserved)),
         "stale_files": sorted(stale_files), "conflicts": sorted(set(conflicts)),
     }
+    if app_plan["notes"]:
+        plan["app_notes"] = app_plan["notes"]
     if legacy_detected or migrate_legacy or backup_modified:
         # Upgrade details; absent for ordinary targets so their plans stay exactly as before.
         plan["upgrade"] = {
@@ -999,7 +1011,8 @@ def record_user_backups(root: safe.SafeRoot, tx: safe.Transaction, plan: dict[st
 
 
 def execute_install(distribution: Path, root: safe.SafeRoot, mode: str,
-                    migrate_legacy: str | None, with_jev: bool = False, backup_modified: bool = False) -> int:
+                    migrate_legacy: str | None, with_jev: bool = False, backup_modified: bool = False,
+                    without_apps: bool = False) -> int:
     tx = safe.Transaction(root)
     tx.acquire()
     try:
@@ -1007,7 +1020,7 @@ def execute_install(distribution: Path, root: safe.SafeRoot, mode: str,
         safe.assert_fresh_transaction_artifacts(root, tx)
         old_jev = jev_files(safe.load_manifest(root)) if with_jev else {}
         plan = build_install_plan(distribution, root, mode, migrate_legacy, lock_held=True, with_jev=with_jev,
-                                  backup_modified=backup_modified)
+                                  backup_modified=backup_modified, without_apps=without_apps)
     except Exception:
         tx.rollback()
         raise
@@ -1052,6 +1065,7 @@ def execute_install(distribution: Path, root: safe.SafeRoot, mode: str,
         raise
     print(f"[OK] {plan['mode']} install committed: {changed} changed file(s)")
     print_jev_warnings(warnings)
+    apps.print_notes(plan.get("app_notes", []), sys.stdout)
     if upgrade["restored_missing"]:
         print("[RESTORED] missing legacy file(s) reinstalled: " + ", ".join(upgrade["restored_missing"]))
     for row in user_backups:
@@ -1248,6 +1262,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--yes", action="store_true")
     p.add_argument("--with-jev", action="store_true",
                    help="install only: also install experimental/jev (Claude Code only: cc, both, all)")
+    p.add_argument("--without-apps", action="store_true",
+                   help="install only: leave out the viewers and tools (removes the ones this installer added)")
     p.add_argument("--backup-modified", action="store_true",
                    help="install only: back up files you edited (<path>.bak.<UTC>.<n>) and continue")
     return p
@@ -1259,6 +1275,8 @@ def main(argv: list[str] | None = None) -> int:
         raise safe.InstallError("--with-jev is only valid for install; uninstall removes experimental/jev with cc")
     if args.with_jev and "cc" not in ENVIRONMENTS[args.mode]:
         raise safe.InstallError(JEV_ONLY_CC)
+    if args.without_apps and args.action != "install":
+        raise safe.InstallError("--without-apps is only valid for install; uninstall removes the apps as well")
     if args.backup_modified and args.action != "install":
         raise safe.InstallError("--backup-modified is only valid for install")
     if args.backup_modified and args.mode == "codex":
@@ -1282,7 +1300,7 @@ def main(argv: list[str] | None = None) -> int:
             safe.validate_or_consume_tombstone(root, mutate=False)
         if args.action == "install":
             plan = build_install_plan(distribution, root, args.mode, args.migrate_legacy, with_jev=args.with_jev,
-                                      backup_modified=args.backup_modified)
+                                      backup_modified=args.backup_modified, without_apps=args.without_apps)
         else:
             try:
                 plan = build_uninstall_plan(distribution, root, args.mode)
@@ -1310,10 +1328,12 @@ def main(argv: list[str] | None = None) -> int:
                     print(legacy_info_line(upgrade["legacy_release"]), file=sys.stderr)
                 if upgrade["legacy_detected"] and not upgrade["backup_modified"] and backup_hint(plan["conflicts"]):
                     print(BACKUP_HINT, file=sys.stderr)
+                apps.print_notes(plan.get("app_notes", []), sys.stderr)
             print(json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True))
             return 1 if plan["conflicts"] else 0
         if args.action == "install":
-            execute_install(distribution, root, args.mode, args.migrate_legacy, args.with_jev, args.backup_modified)
+            execute_install(distribution, root, args.mode, args.migrate_legacy, args.with_jev, args.backup_modified,
+                            args.without_apps)
         else:
             execute_uninstall(distribution, root, args.mode)
     return 0

@@ -2,7 +2,7 @@
 
 > 🏷️ **Type:** reference / **Context:** AIPM の箱（WBS・ToDo などのシート）を作った後に、その中身をブラウザで読めるように出しておく任意の手順。01-collection の Phase 7.5「YamlViewer（任意）」と、Codex の `codex-runtime.md` から参照する
 
-YamlViewer は、箱の一覧と Layer の intent・context・backlog を表で読む閲覧専用の画面です。installer では入りません。AI-PLC のリポジトリの `experimental/yaml-viewer` を `tools/YamlViewer` にコピーした人だけが使います（入れ方と画面の見方は `tools/YamlViewer/README.md`）。進み具合の図は [BacklogLive](live-viewer.md) で、別の画面です。
+YamlViewer は、箱の一覧と Layer の intent・context・backlog を表で読む閲覧専用の画面です。v2.10.0 からインストーラーが入れます（`--without-apps` を付けた環境には無い）。画面の見方は `tools/YamlViewer/README.md` にあります。進み具合の図は [BacklogLive](live-viewer.md) で、別の画面です。
 
 ## 開く条件
 
@@ -17,7 +17,7 @@ YamlViewer は、箱の一覧と Layer の intent・context・backlog を表で�
 
 URL は `http://127.0.0.1:8772/?layer=<scope_id>`。
 
-1. **動いているかを確かめる:** `curl -s --max-time 2 "http://127.0.0.1:8772/api/find?layer=<scope_id>"`。`"ok": true` が返れば、その Layer を開ける
+1. **動いているかを確かめる:** `curl -s --max-time 2 "http://127.0.0.1:8772/api/find?layer=<scope_id>"`。`"ok": true` が返り、`root` がこのリポジトリのルートの絶対パス（リンクを解いたもの。`pwd -P`）と同じなら、その Layer を開ける
 2. **応答が無ければ起動する:** Claude Code デスクトップで `.claude/launch.json` に `yaml-viewer` があれば、そのプレビューで起動する。それ以外は `python3 tools/YamlViewer/server.py --no-browser` をバックグラウンドで起動し、1秒おきに3回まで 1 をやり直す
 3. **URL を開く:** 実行環境にブラウザを開く道具があれば、上の URL を開く（BacklogLive のタブは残す）。無ければ URL を添えるだけにする。どちらも、初期化の結果を伝える応答に URL を1行書く
 
@@ -27,6 +27,7 @@ URL は `http://127.0.0.1:8772/?layer=<scope_id>`。
 | --- | --- | --- |
 | `candidates` がある | 同じ scope_id の Layer が複数ある | `at` がこの Layer のパスと同じ候補があれば、`&at=<パス>`（URL エンコードする）を足して 1 をやり直し、`"ok": true` なら URL にも同じ `&at=` を足して開く。無ければ開かない |
 | `"ok": false` だけ | Layer が見つからない | 開かない |
+| `root` が違う・無い | 別のプロジェクトのサーバか、前の版のサーバが動いている | 開かない。サーバは止めない |
 | 404 など、ほかの応答 | 前の版のサーバか、別の道具が 8772 を使っている | 開かない。サーバは止めない |
 
 ## 開けないとき

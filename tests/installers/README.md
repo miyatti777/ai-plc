@@ -43,6 +43,17 @@ It also covers an interrupted cleanup: a crash during the uninstall cleanup foll
 install (`install.sh codex` / `install-codex.sh`, which recovers the journal without resuming the
 cleanup) and then an uninstall with cc; and a second crash while the cleanup is being resumed.
 
+## Apps (`--without-apps`)
+
+`test_apps.py` covers the viewers and tools that every install adds: each mode, sharing between
+environments, `--without-apps` (leave out / take out), taking over copies made by hand (current and older
+releases), copies with edits, links, and uninstall. `test_with_jev.py` compares the rest with the baseline by passing
+`--without-apps`.
+
+```bash
+python3 tests/installers/test_apps.py -v
+```
+
 ## Upgrades from older releases
 
 `test_legacy_upgrade.py` installs each older release with that release's own installer and then

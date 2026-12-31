@@ -4,7 +4,7 @@ AI-PLC の Project Registry（`.claude/db/ai_plc.db`）と Layer のファイル
 
 > ⚠️ **アルファ版です。** 画面・API・ファイル構成は予告なく変わります。UI は日本語だけです。試した結果や不具合の報告は Issue で歓迎します。
 
-- **installer の対象外です。** `install.sh` では入りません。下の手順で、プロジェクトに手でコピーして使います。core の版は変わりません
+- **AI-PLC のインストーラーで入ります（v2.10.0〜）。** `install.sh` が `.claude/db/registry_viewer` に置きます（`--without-apps` を付けたときは入りません。Cursor だけの配置では `.cursor/db/registry_viewer`）。置くだけで、起動・設定の変更・通信は始まりません
 - **外部送信はありません。** 127.0.0.1 でだけ待ち受け、CDN なども読み込みません
 - **閲覧専用です（0.3.0-alpha〜）。** 0.2.x にあった画面からの status の変更は外しました。Project の中止・再開は `/plc-lifecycle`、タスクの進行は各 Stage（`/04-operation` など）で行います。GET・HEAD 以外の要求（POST・PUT・PATCH・DELETE・OPTIONS など）には 405 を返します
 - 見られるもの:
@@ -27,16 +27,15 @@ AI-PLC の Project Registry（`.claude/db/ai_plc.db`）と Layer のファイル
 
 ## 入れ方・外し方
 
-AI-PLC のリポジトリを checkout した場所で、プロジェクトのフォルダを指定してコピーします。
-
-> 💡 **AI（Claude Code など）に頼むときは、コピー・`.gitignore` への追記・起動を1つずつ別のコマンドで実行させてください。** まとめて1つのコマンドにすると、元に戻せない操作が混ざっているとみなされて、安全判定で止められることがあります。
+AI-PLC のリポジトリを checkout した場所で、いつもどおり実行します。更新も同じです。
 
 ```bash
-cp -R experimental/registry-viewer <プロジェクト>/.claude/db/registry_viewer
+./install.sh --target <プロジェクト> cc   # Cursor なら cursor、Codex なら codex
 ```
 
-- 更新するときは、古い `<プロジェクト>/.claude/db/registry_viewer` を消してからコピーし直してください（残したままコピーすると、`registry_viewer/registry-viewer/` という入れ子ができます）。分類の語彙ファイル（`classification_vocab.yaml`）を作っていれば、消す前に退避してください
-- 外すときは、`<プロジェクト>/.claude/db/registry_viewer` を消すだけです
+- v2.9.0 までに手でコピーした環境でも、そのままインストーラーで更新できます。中身を自分で変えたファイルがあるときは、ビューアだけ更新せずに残し、`[NOTE]` で知らせます
+- 分類の語彙ファイル（`classification_vocab.yaml`）は、更新でも取り外しでも変わりません
+- 外すときは、本体ごとなら `uninstall.sh`、アプリだけなら `./install.sh --target <プロジェクト> <入れたときの環境> --without-apps` です（8つともまとめて外れます。自分で足したファイルは残ります）
 - 0.2.x で書いた変更の記録 `viewer_log.jsonl`（`.claude/db/status_hygiene/` の中）は 0.3.0-alpha では使いません。要らなければ消してかまいません
 - 分類（`classify.py`）を使うなら、プロジェクトを git で管理している場合は `.gitignore` に次の2行を足してください（分類の記録・承認ファイルと、ローカルの語彙ファイルを commit しないため。Cursor だけの配置では `.cursor/db/status_hygiene/` になります）
 
@@ -254,7 +253,7 @@ python3 -c "import sqlite3; s=sqlite3.connect('.claude/db/ai_plc.db'); d=sqlite3
 メニューバーのアイコン（表のマーク）から、専用ウィンドウでビューアを開けます。サーバの起動・停止もアプリが行います。**バイナリは配っていません。** 自分の Mac でビルドします。
 
 ```bash
-.claude/db/registry_viewer/macapp/build.sh ~/Applications
+bash .claude/db/registry_viewer/macapp/build.sh ~/Applications
 ```
 
 - ビルドのたびに、プロジェクトの場所と pyyaml の入った python3 の場所をアプリに埋め込みます。プロジェクトを移動したらビルドし直してください。出力先を省略すると `macapp/build/` に作ります

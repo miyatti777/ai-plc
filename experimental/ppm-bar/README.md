@@ -4,7 +4,7 @@ Mac のメニューバーに、答えを待っている質問の件数を出し�
 
 > ⚠️ **アルファ版です。** 画面・ファイル構成は予告なく変わります。UI は日本語だけです。macOS 専用です。
 
-- **installer の対象外です。** `install.sh` では入りません。下の手順で、プロジェクトに手でコピーして使います
+- **AI-PLC のインストーラーで入ります（v2.10.0〜）。** `install.sh` が `tools/PPMBar` に置きます（`--without-apps` を付けたときは入りません）。置くだけで、起動・設定の変更・通信は始まりません
 - **バイナリは配っていません。** 自分の Mac でビルドします。ad-hoc 署名（配布用ではない、その Mac だけの署名）なので、できたアプリをほかの人に渡さないでください
 - **外部送信はありません。** 自分のプロジェクトの `ppm_state.py` を起動して、返ってきた内容を表示するだけです
 
@@ -17,10 +17,15 @@ Mac のメニューバーに、答えを待っている質問の件数を出し�
 
 ## 入れ方・外し方
 
-AI-PLC のリポジトリを checkout した場所で、プロジェクトのフォルダを指定してコピーし、ビルドします。
+AI-PLC のリポジトリを checkout した場所で、いつもどおり実行します。更新も同じです。
 
 ```bash
-cp -R experimental/ppm-bar <プロジェクト>/tools/PPMBar
+./install.sh --target <プロジェクト> cc   # Cursor なら cursor、Codex なら codex
+```
+
+入ったソースを、自分の Mac でビルドします。
+
+```bash
 python3 <プロジェクト>/tools/PPMBar/build.py --repo <プロジェクト> --out ~/Applications
 open ~/Applications/PPM.app
 ```
@@ -28,14 +33,14 @@ open ~/Applications/PPM.app
 | 引数 | 意味 |
 | --- | --- |
 | `--repo` | 読むプロジェクト。**必須です。** 既定の場所はありません |
-| `--out` | `PPM.app` を作るフォルダ。省くと `tools/PPMBar/build/` に作ります。同じ場所に `PPM.app` があれば中身を置き換えます |
+| `--out` | `PPM.app` を作るフォルダ。省くと `tools/PPMBar/build/` に作ります（git で管理しているなら `.gitignore` に足してください）。同じ場所に `PPM.app` があれば中身を置き換えます |
 | `--python` | PyYAML の入った Python。省くと、`build.py` を動かした Python を使います |
 | `--scope` | `work`（既定）は、設定（`state_reader`）で許した案件の題名だけを出し、残りは件数にします。`full` は題名を全部出します（下の「題名の出し方」） |
 | `--vfsoverlay` | 下の「ビルドが止まるとき」 |
 
 - プロジェクトと Python の場所は、ビルドのときにアプリに書き込みます。どちらかを移したら、ビルドし直してください
-- 更新するときは、動いているアプリを終了し、古い `tools/PPMBar` を消してからコピーし直して、ビルドします
-- 外すときは、アプリを終了して `PPM.app` と `tools/PPMBar` を消します。設定ファイルやキャッシュは作りません
+- 更新したら、動いているアプリを終了してビルドし直します（インストーラーはビルドしません）
+- 外すときは、アプリを終了して `PPM.app` を消します。ソースも外すなら `./install.sh --target <プロジェクト> <入れたときの環境> --without-apps` です（アプリ8つがまとめて外れます）。設定ファイルやキャッシュは作りません
 - ログイン時に自動で起動したいときは、システム設定 → 一般 → ログイン項目 に自分で追加します
 
 ## 何が見えるか
@@ -96,7 +101,6 @@ Command Line Tools の版によっては、`could not build module` で止まる
 
 ```bash
 python3 -m unittest discover -s experimental/ppm-bar/tests   # AI-PLC のリポジトリで
-python3 -m unittest discover -s tools/PPMBar/tests           # コピーした先で
 ```
 
 架空のプロジェクトを一時フォルダに作って検証します。画面は開きません。Swift のテストは、macOS と `swiftc` があるときだけ動きます（1分ほどかかります。無ければ skip）。
