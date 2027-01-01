@@ -29,7 +29,7 @@ AI-PLCの目的は「実際に動く成果物」を作ること。
 Layerトップページは「成果物セクション（上部）+ AI-PLC管理セクション（下部・折りたたみ）」の2層構造。管理セクションの見出しは `### 🔧 AI-PLC管理（[Scope ID]）`。
 
 - **3層（仕事の情報の置き場）:** ポートフォリオ層（`ppm-`。案件をまたいで全体を見る・振る）＞プロジェクト層（AI-PLC。Layer・Stock）＞ワークパッケージ層（`pm-`。AIPM の箱）。上の層は下から要約を受け、中身の正本は下の層に置く。役割・正本・受け渡し・語の書き分けは `.claude/skills/ai-plc/references/three-tiers.md` が正本
-- **業務Project（任意）:** 公開版では業務Project の表（`.claude/db/business_registry.py`）は任意で、既定では読まない。使うときも業務Project を親 Layer や Program に読み替えず、子の完了を業務成果へ自動伝播しない
+- **業務Project（任意）:** 公開版では業務Project の表（`.claude/db/business_registry.py`）は任意で、表を作った人だけが使う。使うときは `/01-collection` で案件の所属を選び（intent の `membership`）、確認の後にまとめて反映する（整理と反映は ppm-registry）。使うときも業務Project を親 Layer や Program に読み替えず、子の完了を業務成果へ自動伝播しない
 - **個別Projectの表示名:** 現在目的は intent.goal、人向け表示名は intent.display_name（未設定なら scope_name）、Registry の現在名は projects.name への承認済み投影。scope_name・ID・path は固定。改名の判断と反映の手順は `ppm-registry/SKILL.md`（命名の判断と表示名の限定更新）が正本（細かい照合・取り消し・事前の許可は `.claude/skills/ai-plc/references/display-name.md`）
 
 ## 4. Mob Checkpoint 共通ルール

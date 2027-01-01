@@ -268,6 +268,17 @@ class BusinessStatusTests(unittest.TestCase):
         self.assertEqual(r["unclassified"], ["X-7", "X-8"])  # related だけの案件も未分類
         self.assertNotIn("bpr_old", [e["business_uid"] for e in r["business"]])
 
+    def test_finished_projects_of_a_retired_business_are_not_unclassified(self):
+        con = sqlite3.connect(self.db)
+        con.execute("UPDATE business_projects SET state='archived' WHERE business_uid='bpr_survey'")
+        con.commit()
+        con.close()
+        r = self.build()
+        self.assertEqual(r["unclassified"], ["X-3", "X-7", "X-8"])  # 終わっていない X-3 は出す
+        t = r["totals"]
+        self.assertGreater(t["in_retired"], 0)
+        self.assertEqual(t["projects"], t["in_business"] + t["unclassified"] + t["in_retired"])
+
     def test_rows(self):
         row = self.entry("bpr_survey")["rows"][0]
         self.assertEqual((row["remaining"], row["total"], row["recurring"]), (1, 1, 1))

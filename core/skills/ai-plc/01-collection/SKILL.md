@@ -85,6 +85,7 @@ jev_monitor: false            # Phase 6.5で判定（実験版を入れた環境
 request_provenance:
   original_request: {text: "[原文]", source: "[出典]"}
   explicit_changes: []
+# membership は手で書かず、Phase 4.6 の choose が書く（業務プロジェクトの表を使っているときだけ）。会議の取り込みの公開範囲だけを決めるなら membership: {read_domain: work か private}
 # 本人が選んだときだけ書く: addons の同梱の1件（PM アドオン。{addon_id: aipm, source: bundled, addon_version, selection_ref}。references/aipm-recommendation.md の手順で書き、work_style は書かない）/ dev_style: <your_style>（開発方式） / addons の持ち込みの件
 ```
 
@@ -117,6 +118,18 @@ RUL_plc_system §16 の優先順位で収集する。**内部・既存資産を�
 
 方式（目録の排他の組 work_method）は必須で、本人の答えが無ければ目録の既定（`default_addon`）を記録する（中身は目録と [aipm-recommendation.md](references/aipm-recommendation.md)）。本人がまだ方式を選んでいない（同梱の方式も、work_method を宣言した持ち込みのアドオンも無い）ときだけ、Phase 7 の確認表示で方式を聞く。Goal が「利用者を探索して課題→仮説→ストーリーに落とす」性質なら AIPM 方式を1行で勧める（推薦は選択ではない）。既選択は聞き直さない。自動完走中は聞かずに既定を記録する。
 
+### Phase 4.6: 所属の候補（業務プロジェクトの表を使っているときだけ）
+
+`python3 .claude/db/business_registry.py suggest --layer <Layer>` を実行する（読むだけ。私生活の案件だと本人の言葉か資料で分かっているときは `--private` を付ける）。
+
+- 出力が `[SKIP]` で始まるとき（表も Registry も無い、または選べる業務プロジェクトが無い）・`[OK]`（つなぎ済み）のとき・道具が無いときは、所属について何も聞かず、報告にも書かずに Phase 5 へ進む（ほかの行が出ていても伝えない）。`[BLOCKED]` なら理由を1行出し、所属は決めずに進む
+- 候補が出たら、案件の Goal と、業務プロジェクトの目的・親の案件と同じ所属（`[same as the parent project]`）を見比べて、合うものを最大3つに絞り、Phase 7 の確認表示で「どの業務プロジェクトの案件にするか」を聞く（合う順に並べ、理由を1行ずつ。「決めない」も選べる。ほかの候補の件数も添える）。名前が似ているだけで決めない
+- 「ほかに私生活（または仕事）の業務プロジェクトがある」という件数の行が出たら、そのまま伝える。名前を調べて出さない
+- 選ばれたら `… choose --layer <Layer> --business <bpr_…> --yes` で intent.yaml の `membership` に書く（`registry_state: pending`。Registry にはまだ書かない）。手で書かない
+- 自動完走中・未回答・「決めない」のときは何も書かない（推測で選ばない）
+
+選んだ所属は、Registry に反映するまで箱の保存先や一覧には出ない。反映はまとめて行う: `… reflect` で予定を見せ、本人が確認した後に、予定に出た番号を付けて `… reflect --expect <番号> --yes`（私生活の案件の分は、どちらにも `--private` を付ける。仕事の分とは別に反映する）。Phase 7 で選ばれたときは、選択の記録の後に「未反映の所属 N 件。まとめて反映するなら『所属を反映して』」と1行添える（反映の手順は [ppm-registry](../../ppm-registry/SKILL.md)）。
+
 ### Phase 5: Context Manifest生成（context.yaml）
 
 ```yaml
@@ -148,7 +161,7 @@ intent.yamlのsync_targetsを設定する: ユーザー指定の同期先があ�
 
 ここで必ず停止し、ユーザーの応答を待つ（§9.1 の質問UIを呼び、同文を会話にも残す）:
 
-1. 作成した構造と深度判定結果を確認表示。説明の詳しさ（§7.0）の3候補と現在値を添える（選択済みなら再質問しない）
+1. 作成した構造と深度判定結果を確認表示。説明の詳しさ（§7.0）の3候補と現在値を添える（選択済みなら再質問しない）。Phase 4.6 で候補が出ていれば、所属の選択も聞く
 2. RUL_plc_session §7 の4パート（📍現在位置 / ✅完了サマリ / 📊進捗 / 🔜Next Action Protocol）を出力
 3. Next Action: A=/02-inception 実行（⭐推奨） / B=Context追加修正（+コピペ用プロンプト。表記は RUL_plc_session §7.4「実行形式は環境の正」）
 4. **自動で進める案内:** 完了報告の最後に「自動で進めるなら:」として RUL_plc_session §10 の短い版 /goal を、Layer パスと開始列を埋めて1行出し、「ターン上限で止まったら同じ /goal を貼り直す」と添える。complex か platform_builder の Layer では出さず「自動完走の対象外（理由）」を1行出す。simple で Collection が backlog を作るときは、[成果単位の分解](../references/outcome-delivery.md)の要点（小さい単発は1Task、複数の意味ある増分があればスライス）に従い、RUL_plc_adaptive §6 の①〜⑤を判定して `construction`（required・reason・tasks）を書く
@@ -189,4 +202,4 @@ BT-B（ゴールドリフト）/ BT-C（全完了GAP分析）/ 本人の明示�
 intent.yaml / context.yaml / Context/（常に） / backlog.yaml（空で初期生成） / variables.yaml（platform_builder時のみ）→ Stage 2: /02-inception へ。
 
 ---
-**作成日:** 2026-04-06 ｜ **更新日:** 2026-12-28 ｜ **バージョン:** 3.2（intent の雛形に任意の `classification`・`inbound` を、Phase 4 に会議の情報源・LocalLLM限定の案件・本人専用情報の読み方を足した）／3.1（方式〔work_method〕を必須に: Phase 4.5 で聞き、答えが無ければ Phase 7 の手順5で目録の既定を記録して `--require-method` で確かめる。分類〔classification〕の必須の手順を外した）／3.0（PM の選択は addons の同梱の1件で書く（雛形）／方式の判定を目録と判定関数へ（読み方は同じ）／軽量化: 10/1 版（v2.7）を土台に、AIPM/DevStyle/アドオンの契約本文を外し、発動条件3つ（work_style / dev_style / addons）と1行参照だけを残す。request_provenance・explanation・cancelled の再開案内・Phase 7 の質問UIは要点だけ保持。以前の版履歴は git）
+**作成日:** 2026-04-06 ｜ **更新日:** 2026-12-31 ｜ **バージョン:** 3.3（Phase 4.6 で業務プロジェクトの候補を出し、選んだ所属を intent に書く。表を使っていなければ何も変わらない）／3.2（intent の雛形に任意の `classification`・`inbound` を、Phase 4 に会議の情報源・LocalLLM限定の案件・本人専用情報の読み方を足した）／3.1（方式〔work_method〕を必須に: Phase 4.5 で聞き、答えが無ければ Phase 7 の手順5で目録の既定を記録して `--require-method` で確かめる。分類〔classification〕の必須の手順を外した）／3.0（PM の選択は addons の同梱の1件で書く（雛形）／方式の判定を目録と判定関数へ（読み方は同じ）／軽量化: 10/1 版（v2.7）を土台に、AIPM/DevStyle/アドオンの契約本文を外し、発動条件3つ（work_style / dev_style / addons）と1行参照だけを残す。request_provenance・explanation・cancelled の再開案内・Phase 7 の質問UIは要点だけ保持。以前の版履歴は git）

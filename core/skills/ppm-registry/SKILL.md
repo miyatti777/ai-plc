@@ -1,6 +1,6 @@
 ---
 name: ppm-registry
-description: AI-PLCの Project Registry（.claude/db/ai_plc.db の projects / tasks）を照会・追加する。「Registry見せて」「AI-PLCのダッシュボード」「プロジェクト一覧」「L-xxxx のタスク状況」「Registryに登録して」で使う。
+description: AI-PLCの Project Registry（.claude/db/ai_plc.db の projects / tasks）を照会・追加する。Program・業務プロジェクトの整理（改名・移動・付け替え・終了）と、案件の所属の反映もここで行う。「Registry見せて」「AI-PLCのダッシュボード」「プロジェクト一覧」「L-xxxx のタスク状況」「Registryに登録して」「業務プロジェクトの名前を変えて」「この案件を別の業務プロジェクトに付け替えて」「所属を反映して」で使う。
 ---
 
 # ppm-registry（Project Registry の照会と追加）
@@ -25,6 +25,27 @@ description: AI-PLCの Project Registry（.claude/db/ai_plc.db の projects / ta
 | 列の更新 | `python3 .claude/db/plc_query.py sql "UPDATE projects SET ... WHERE scope_id='<scope_id>'"` | あり |
 
 リポジトリのルートで実行する。結果の表はそのまま見せ、長ければ要点（件数・該当行）だけを抜き出す。
+
+## Program・業務プロジェクトの整理（表を使っているときだけ）
+
+道具は `python3 .claude/db/business_registry.py`。`--yes` を付けなければ予定（`[PLAN]`）を出すだけで書かない。**先に予定を見せ、本人が確認してから、同じコマンドに `--yes` を付けて実行する。**
+
+| やりたいこと | コマンド | 動き |
+| --- | --- | --- |
+| 今の一覧 | `list` | 読むだけ |
+| Program の改名 | `rename-program <Program> <新しい名前>` | 表示名だけが変わる。保存先のフォルダ名は変わらない |
+| 業務プロジェクトの改名 | `rename-business <業務プロジェクト> <新しい名前>` | 次からの保存先が変わる。保存済みのファイルは動かさず、前の場所と移し方を出す |
+| 別の Program へ移す | `move-business <業務プロジェクト> <Program>` | 案件の intent.yaml の `membership` もそろえる。仕事と私生活はまたげない |
+| 案件の付け替え | `relink <scope_id> <業務プロジェクト>` | 主なつながりだけを替え、intent.yaml もそろえる |
+| 終える | `retire-business <業務プロジェクト>`・`retire-program <Program>` | 終わっていない案件（Program なら有効な業務プロジェクト）が残っていれば止まり、一覧と移すコマンドを出す。戻すコマンドは無い |
+| 所属を反映 | `reflect` → 確認 → `reflect --expect <番号> --yes` | `/01-collection` で選んだ所属をまとめて Registry に入れる。1件でも合わなければ全部書かない。私生活の案件の分は `--private` を付けて別に行う |
+
+- 同じ名前の業務プロジェクトが2つあるときは、名前の代わりに `list --json` の `business_uid`（`bpr_…`）を使う
+- `[NOTICE]` が出たら、その内容（そろえられなかった intent.yaml と直し方）を本人に伝える
+- `BOX_IN_OTHER_PROGRAM` は、AIPM の箱が作ったときの Program に固定されているため。案件を終えてから移すか、同じ Program の中で付け替える
+- `ROOT_NEEDED` は、Registry と案件のファイルが別の場所にあるとき（git の worktree から実行したときなど）に出る。どちらの案件をそろえるかを確かめ、`python3 .claude/db/business_registry.py --root <リポジトリ> <コマンド>` で指定する
+- 主な所属を替えるときは `relink` を使う（`unlink` してから `link` すると、intent.yaml はそろわない）
+- 終わっていない案件を、終了を通すためだけに completed にしない
 
 ## 命名の判断と表示名の限定更新
 
