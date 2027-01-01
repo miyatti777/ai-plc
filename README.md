@@ -832,7 +832,7 @@ cd <プロジェクト> && python3 .claude/db/registry_viewer/server.py   # http
 - 0.5.0-alpha（v2.9.0〜）から、案件を「これから・進行中・一時停止・完了・中止」の列に並べて見られます（見るだけ）。状態が実態とずれていそうな案件は、列の下に理由つきで分けます
 - 中止した Project（cancelled）を絞り込みと件数に出し、中止の記録を詳細に表示します。運用タスク（`recurrence`）は進捗から外し、タスクの表に実行時期と期限を出します
 - 一覧を、作業記録（backlog・context）の更新が新しい順に並べられます（更新順・開始日順・ID 順）
-- 業務プロジェクトの表（`python3 .claude/db/business_registry.py`）を作ってある DB では、Program・業務プロジェクトごとに案件をまとめて見られます（前提と手順は [`experimental/registry-viewer/README.md`](experimental/registry-viewer/README.md) の「Program 別の表示」）
+- 業務プロジェクトの表（`python3 .claude/db/business_registry.py`）を作ってある DB では、Program・業務プロジェクトごとに案件をまとめて見られます（前提と手順は [`experimental/registry-viewer/README.md`](experimental/registry-viewer/README.md) の「Program 別の表示」）。改名・移動・付け替え・終了と、案件を作るときの所属の選択は v2.11.0 から（`.claude/db/README.md` の「Program・業務プロジェクトの表」）
 - 各 Project に分類（所属・種類・実行環境）を付けて、一覧のバッジと絞り込みで見分けられます（`classify.py`。手順は同じ README の「分類」）
 - macOS のメニューバーアプリのソース（自分でビルドする）も同梱しています。試した結果の報告は Issue で歓迎します
 
@@ -901,7 +901,7 @@ cd <プロジェクト> && python3 tools/FlowViewer/server.py    # http://127.0.
 
 | スキル | 用途 | 使える条件 |
 |--------|------|------|
-| `ppm-registry` | Project Registry（`.claude/db/ai_plc.db`）の照会と追加 | いつでも |
+| `ppm-registry` | Project Registry（`.claude/db/ai_plc.db`）の照会と追加。Program・業務プロジェクトの整理（改名・移動・付け替え・終了）と、案件の所属の反映（v2.11.0〜） | いつでも |
 | `plc-db-sync` | ローカル DB ⇔ Notion DB の同期（旧 `ai-plc-db-sync`） | Notion の設定をしたとき |
 | `ppm-audit` | ステータス点検（intent・backlog・Registry の食い違いの洗い出しと、承認した行だけの反映）。止まっている案件・閉じ忘れの案件を並べ、1件ずつ「続ける・中止・完了」を選んで片づける（v2.8.0〜） | 実験版（`--with-jev`）を入れたとき |
 | `ppm-viewer` | Registry ビューア（ブラウザ）の起動・停止 | `--without-apps` を付けずに入れたとき（閲覧専用。ステータス点検の指摘の表示は実験版も入れたときだけ） |
@@ -1041,7 +1041,7 @@ AI-PLC の作業中に、Jev に「前の段階に戻るべき兆しはないか
 ./install.sh --target /path/to/your/project cc --with-jev
 ```
 
-- 現在のcheckoutでは core も同時に 2.10.1 に上がります。上がったかどうかは、`.ai-plc-version` が `2.10.1`、台帳（`.ai-plc-install-manifest`）の `experimental_jev` の `package_version` が `1.12.0-exp.3` になっていることで確かめられます。1.8.1-exp.1・1.8.0-exp.1 からも同じ手順で上げられます
+- 現在のcheckoutでは core も同時に 2.11.0 に上がります。上がったかどうかは、`.ai-plc-version` が `2.11.0`、台帳（`.ai-plc-install-manifest`）の `experimental_jev` の `package_version` が `1.12.0-exp.3` になっていることで確かめられます。1.8.1-exp.1・1.8.0-exp.1 からも同じ手順で上げられます
 - `--with-jev` を付けずに更新すると、core だけが上がり、実験版は前の版のまま残ります。前の版の実験版スキルは core 1.8.1 の時点のもので、Construction を既定で省く変更と自動完走（/goal）に対応していないので、実験版も一緒に上げてください
 - 1.12.0-exp.3 を入れた後に、前の実験版を配る checkout の installer で `--with-jev` を付けると、`[CONFLICT] component downgrade refused: experimental_jev` などの行を出して止まり、何も書き換えません。前の版に戻したいときは、今の checkout で `uninstall.sh cc` してから、前の版の checkout で入れ直します
 
@@ -1050,7 +1050,7 @@ AI-PLC の作業中に、Jev に「前の段階に戻るべき兆しはないか
 - **`/plc-jev-monitor` を足しました。** 未確認の Jev 判定を一覧し、妥当か外れかを記録するスキルです（`.claude/skills/plc-jev-monitor/` に入ります）
 - **ステータス点検:** YAML として読めない計画ファイルがあるとき、件数を出し、「食い違いなし」とは出さないようにしました。`--apply` に `--layer` などを付けたときのエラーには、直し方を足しました
 - **`KNOWN_RELEASES.sha256`:** 1.12.0-exp.2 の配布物のハッシュを足しました
-- Jev の判定は変えていません。現在の core は 2.10.1 ですが、`-jev` のスキルは core 1.12.0 の時点のままです
+- Jev の判定は変えていません。現在の core は 2.11.0 ですが、`-jev` のスキルは core 1.12.0 の時点のままです
 
 それより前の変更（1.12.0-exp.2 など）は CHANGELOG にあります。
 

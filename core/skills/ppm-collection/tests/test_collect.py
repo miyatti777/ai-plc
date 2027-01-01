@@ -6,7 +6,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import closing, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -190,6 +190,14 @@ class EdgeTest(unittest.TestCase):
         self.assertFalse(ids["L-3"]["layer_detail"]["read"])
         self.assertNotIn("goal", ids["L-3"]["layer_detail"])
         self.assertIsNone(ids["L-3"]["registry_goal"])
+
+    def test_retired_business_still_hides_its_private_projects(self):
+        with closing(sqlite3.connect(self.db)) as con:
+            con.execute("UPDATE business_projects SET state='archived'")
+            con.commit()
+        out = collect.collect(self.root, "蔵書を整理したい", self.db)
+        self.assertNotIn("L-6", [c["scope_id"] for c in out["candidates"]])
+        self.assertNotIn("蔵書の業務", json.dumps(out, ensure_ascii=False))
 
     def test_private_request_sees_only_private(self):
         out = collect.collect(self.root, "蔵書を整理したい", self.db, source_vis="private")

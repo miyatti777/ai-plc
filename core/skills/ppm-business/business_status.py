@@ -140,13 +140,15 @@ def read_registry(con: sqlite3.Connection) -> dict:
         " WHERE b.state='active' ORDER BY b.display_name, m.program_uid"
     ):
         business.setdefault((r["workspace_id"], r["business_uid"]), dict(r))
+    retired = {(r["workspace_id"], r["business_uid"]) for r in con.execute(
+        "SELECT workspace_id, business_uid FROM business_projects WHERE state<>'active'")}
     projects = [dict(r) for r in con.execute(
         "SELECT id, workspace_id, scope_id, name, status, deadline, top_page_url, updated_at FROM projects"
         " WHERE status <> 'cancelled' ORDER BY scope_id")]
     primary = {(r["workspace_id"], r["project_id"]): r["business_uid"] for r in con.execute(
         "SELECT workspace_id, project_id, business_uid FROM business_project_links"
         " WHERE relation_type='primary' AND state='confirmed'")}
-    return {"programs": programs, "business": business, "projects": projects, "primary": primary}
+    return {"programs": programs, "business": business, "projects": projects, "primary": primary, "retired": retired}
 
 
 # ---------- Layer（読むだけ） ----------
@@ -362,11 +364,13 @@ def build(con: sqlite3.Connection, root: Path, today: date, base: str = DEFAULT_
     reg = read_registry(con)
     index = layer_index(root)
     buckets: dict = {}
-    unclassified = []
+    unclassified, in_retired = [], 0
     for p in reg["projects"]:
         key = (p["workspace_id"], reg["primary"].get((p["workspace_id"], p["id"])))
         if key in reg["business"]:
             buckets.setdefault(key, []).append(p)
+        elif key in reg["retired"] and p["status"] in DONE:  # 終えた業務プロジェクトの終わった案件は、未分類ではない
+            in_retired += 1
         else:
             unclassified.append(p["scope_id"])
 
@@ -422,7 +426,7 @@ def build(con: sqlite3.Connection, root: Path, today: date, base: str = DEFAULT_
         "available": True, "generated_for": today.isoformat(), "business": entries, "unclassified": sorted(unclassified),
         "totals": {
             "projects": len(reg["projects"]), "in_business": sum(len(v) for v in buckets.values()),
-            "unclassified": len(unclassified), "intent_only_cancelled": intent_cancelled,
+            "unclassified": len(unclassified), "in_retired": in_retired, "intent_only_cancelled": intent_cancelled,
             "business": len(entries), "changed": sum(1 for e in entries if e["changed"]),
             "layer_unknown": sum(e["counts"]["layer_unknown"] for e in entries),
         },
@@ -461,7 +465,8 @@ def write_documents(result: dict, root: Path, summaries: dict, today: date, gene
 def format_summary(result: dict) -> str:
     t = result["totals"]
     lines = [f"業務プロジェクト {t['business']} 件（前回から変わった {t['changed']} 件）・案件 {t['projects']} 件"
-             f"（業務プロジェクトに入る {t['in_business']}・未分類 {t['unclassified']}）"]
+             f"（業務プロジェクトに入る {t['in_business']}・未分類 {t['unclassified']}"
+             + (f"・終えた業務プロジェクトで終わった {t['in_retired']}" if t["in_retired"] else "") + "）"]
     lines += [f"飛ばす: {e['business_name']}（{e['skipped_reason']}）" for e in result["business"] if e["skipped_reason"]]
     if t["intent_only_cancelled"]:
         lines.append(f"intent だけが中止で外した案件: {t['intent_only_cancelled']} 件（/ppm-audit で食い違いを見る）")

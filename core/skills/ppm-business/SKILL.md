@@ -77,7 +77,7 @@ python3 .claude/skills/ppm-business/business_status.py --write --summaries <JSON
 - `--allow-no-summary` は、要約の無い業務プロジェクトも表だけで書く
 - 終了コード: 0＝できた・案内だけ、2＝設定や引数の誤り・読めない DB
 - `--check` は、書ける環境かだけを `{"ready", "reason", "business_dir"}` の JSON で返す（読むだけ。0＝書ける、1＝表か置き場が無い、2＝設定の誤り・読めない DB。2 のときも `reason` に理由が入る）。置き場が在るのにフォルダでない（ファイル・切れたリンク）ときも設定の誤りで、`--write` などほかの使い方でも 2 で止まる
-- 業務プロジェクトの名前や所属を直すのは `business_registry.py` で、このスキルではしない
+- 業務プロジェクトの名前や所属を直すのは `business_registry.py`（手順は ppm-registry の「Program・業務プロジェクトの整理」）で、このスキルではしない
 - 使う部品: `ppm/`・`ppm-todo/inflight_programs.py`・`ppm-apply/ppm_apply.py`（設定の読み方）・`.claude/db/business_registry.py`
 - Cursor だけの配置では `.claude/` を `.cursor/` に読み替える
 - テスト: `python3 -m unittest discover -s .claude/skills/ppm-business/tests`

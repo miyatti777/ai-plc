@@ -99,7 +99,7 @@ def load_side(con, root: Path, statuses: tuple[str, ...], normalize, bigrams: bo
     biz, progs, memb, bmemb, link_by_pid = {}, {}, {}, {}, {}
     if has_biz:
         biz = {r["business_uid"]: dict(r) for r in con.execute(
-            "SELECT business_uid, display_name, purpose FROM business_projects WHERE state='active'").fetchall()}
+            "SELECT business_uid, display_name, purpose, state FROM business_projects").fetchall()}
         progs = {r["program_uid"]: dict(r) for r in con.execute(
             "SELECT program_uid, display_name, read_domain FROM programs").fetchall()}
         memb = {r["project_id"]: r["program_uid"] for r in con.execute(
@@ -118,8 +118,10 @@ def load_side(con, root: Path, statuses: tuple[str, ...], normalize, bigrams: bo
         for link in link_by_pid.get(r["id"], []):
             b = biz.get(link["business_uid"])
             if b:
-                parts += [b["display_name"], b["purpose"]]
-                linked_biz.add(b["display_name"])
+                if b["state"] == "active":  # 終えた業務Project の語は照合に使わない
+                    parts += [b["display_name"], b["purpose"]]
+                    linked_biz.add(b["display_name"])
+                # 公開範囲は、終えた業務Project からもたどる（私生活の案件の名前を仕事の依頼に出さない）
                 prog_uid = prog_uid or bmemb.get(link["business_uid"])
         toks = set(tokens(" ".join(p or "" for p in parts), bigrams)) - STOP
         side[r["id"]] = {"toks": toks, "prog_uid": prog_uid, "linked_biz": linked_biz}

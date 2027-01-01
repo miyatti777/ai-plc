@@ -20,7 +20,7 @@ AI-PLC は、プロジェクト横断の台帳とタスクをローカル SQLite
 | `aiplc_paths.py` | DB の場所を決める共通の関数（下の「DB の場所」）。`python3 .claude/db/aiplc_paths.py` で、決まった場所と理由を表示する |
 | `project_lifecycle.py` | Project の中止（`cancelled`）と再開。`plc-lifecycle` スキルから使う |
 | `plc_explain.py` | 案件ごとの説明の詳しさ（`intent.explanation.level`）の表示と保存 |
-| `business_registry.py` | 業務Project の表（Program・業務Project・所属・AI-PLC 案件とのつながり）を作り、行を足す。AIPM の箱の保存先を決めるのに使う。前提は Identity v2.0（下の「Identity v2.0 への移行」） |
+| `business_registry.py` | 業務Project の表（Program・業務Project・所属・AI-PLC 案件とのつながり）を作り、行を足し、改名・移動・付け替え・終了をする。案件を作るときの所属の候補と反映も出す（下の「Program・業務プロジェクトの表」）。AIPM の箱の保存先を決めるのに使う。前提は Identity v2.0（下の「Identity v2.0 への移行」） |
 | `quick_items.py`・`scope_ids.py` | Layer を作らない軽い頼みごと（quick）の記録と一覧・番号。`plc_query.py quick` から使う。既定では切ってある（[README_quick.md](README_quick.md)） |
 | `quick_catch.py` | 終わった頼みごとを quick へ1回で残す。Claude Code の Stop hook からも呼べる（設定は自分で足す。[README_quick.md](README_quick.md)） |
 | `shared_stock.py` | 共有 Stock の書き込みの手順（試験用の一時の置き場と、発行ファイルで1組に絞った本番の置き場）。業務Project の表は読むだけで書かない |
@@ -66,6 +66,53 @@ python3 .claude/db/plc_query.py quick help      # 軽い頼みごとの記録（
 ```
 
 Project の中止（`cancelled`）への出入りは `project_lifecycle.py`（`plc-lifecycle` スキル）だけで行います。`plc_query.py sql` で `cancelled` に変える・戻す文は、終了コード 3（`PROJECT_LIFECYCLE_COMMAND_REQUIRED`）で取り消されます。
+
+## Program・業務プロジェクトの表（任意）
+
+案件（Layer）を、業務プロジェクトと、その上の Program の下に束ねる表です。使わなければ何も変わりません。表の列は版を上げても変わっていないので、前の版で作った表をそのまま使えます。前提は Identity v2.0 です（下の「Identity v2.0 への移行」）。
+
+書き込むコマンドは、`--yes` を付けなければ予定を出すだけです。
+
+```bash
+B=.claude/db/business_registry.py
+python3 $B init --yes
+python3 $B add-program Sample --yes                      # 私生活の分は --private
+python3 $B add-business Sample "見本の業務" --purpose "目的を1行で" --yes
+python3 $B list
+```
+
+**案件の所属を選ぶ。** `/01-collection` が候補を出し、選んだものを intent.yaml の `membership` に書きます。Registry には、確認の後にまとめて入れます。
+
+```bash
+python3 $B suggest --layer <Layer>                       # 候補（読むだけ）
+python3 $B choose --layer <Layer> --business <業務プロジェクト> --yes   # intent.yaml に書く
+python3 $B reflect                                       # 未反映の一覧と番号
+python3 $B reflect --expect <番号> --yes                  # まとめて反映。1件でも合わなければ全部書かない
+```
+
+`reflect` が扱うのは仕事の案件の分だけです。私生活の案件の分は、`--private` を付けて別に反映します（名前が1つの一覧に混ざらないようにするため）。`--layer` で案件を指したときは、その案件だけを反映します（`--private` は要りません）。
+
+選ばずに直接つなぐ `link <scope_id> <業務プロジェクト> --yes` も今までどおり使えます。
+
+**作った後に整理する。**
+
+| コマンド | 変わるもの | 止まるとき |
+| --- | --- | --- |
+| `rename-program <Program> <新しい名前>` | 表示名だけ（フォルダ名は変わらない） | 同じ名前の Program がある |
+| `rename-business <業務プロジェクト> <新しい名前>` | 名前と、次からの保存先 | 同じ Program に、同じフォルダになる名前がある |
+| `move-business <業務プロジェクト> <Program>` | 属する Program と、次からの保存先 | 仕事と私生活をまたぐ／終わっていない案件に、元の Program で作った AIPM の箱がある |
+| `relink <scope_id> <業務プロジェクト>` | 案件の主なつながり | 上と同じ／主なつながりがまだ無い（`link` を使う） |
+| `retire-business <業務プロジェクト>` | 終了にする | 終わっていない案件が残っている（一覧と、移すコマンドが出る）／その業務プロジェクトを選んでいるかもしれない intent.yaml が読めない |
+| `retire-program <Program>` | 終了にする | 有効な業務プロジェクトか、終わっていない案件が残っている |
+
+- 保存済みのファイルは動かしません。前の場所・残っている数・移し方を表示します
+- `move-business` と `relink` は、案件の intent.yaml に書いてある `membership` も同じ内容にそろえます。intent.yaml が見つからない・安全に書き換えられないときは、`[NOTICE]` で直し方を出します。途中で失敗したら、DB も intent.yaml も元に戻します
+- 主な所属を替えるときは `relink` を使ってください。`unlink` してから `link` すると、intent.yaml はそろいません（同じ業務プロジェクトへ `relink` すればそろいます）
+- `Flow/` と `.ai-plc/projects/` の案件を探します。Layer の中の `Documents/`・`Context/` などにある intent.yaml は、写しとみなして読みません
+- Registry と案件のファイルが別の場所にあるとき（git の worktree から実行したときなど）は `ROOT_NEEDED` で止まります。`python3 $B --root <リポジトリ> <コマンド>` で、そろえる側を指定します
+- 終了を戻すコマンドはありません。終わった案件のつながりは記録として残ります。終了した Program のキー（フォルダ名）は、新しい Program には使えません
+- 共有 Stock（`shared_stock.py`）に結び付けた Program・業務プロジェクトは、改名・移動・終了ができません
+- intent.yaml を読むコマンドには PyYAML が要ります
 
 ## タスク同期の凍結（`tasks-sync`）
 
