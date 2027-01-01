@@ -46,7 +46,7 @@ inbound:
 
 ### 公開範囲
 
-Layer の公開範囲は、業務Project の表（`business_registry.py` で作る Program など）があればその Program の read_domain、無ければ `intent.yaml` の `membership.read_domain`（work／private）で決める。どちらにも無い SubLayer は親の Layer を見る。名前などから推測しない。
+Layer の公開範囲は、業務Project の表（`business_registry.py` で作る Program など）があればその Program の read_domain、無ければ `intent.yaml` の `membership.read_domain`（work／private）で決める。どちらにも無ければ親の案件の値を使う。親は、上のフォルダと `parent_scope`（intent に無ければ Registry）で、親の親までたどる。名前などから推測しない。
 
 | Layer | company の情報源 | private の情報源 |
 | --- | --- | --- |
@@ -57,10 +57,11 @@ Layer の公開範囲は、業務Project の表（`business_registry.py` で作�
 
 - 私的な会議を取り込みたい Layer には、`intent.yaml` に `membership: {read_domain: private}` を書く
 - Registry と intent の read_domain が食い違うとき・intent の read_domain が work と private のどちらでもないときは、書かずに終了コード 2 で止まる。どちらが正しいかを利用者に聞く
+- 親の案件と read_domain が食い違うときも、同じように書かずに終了コード 2 で止まる（`/ppm-capture` では候補に出ず、反映も止まる）。親か子の `membership.read_domain`、または Registry の所属を直してからやり直す
 
 ### 守ること
 
-- **中身を LocalLLM 限定にした案件**（`intent.yaml` の `classification.content_handling: local-only`。親の案件の印を含む）には取り込まない。一覧も出さず、1行の案内だけを出す。親を確かめられないとき（`parent_scope` の案件が見つからない・台帳にあっても Layer を開けない）も同じで、`parent_scope` に親の Layer のパスを書くと確かめられる。AI が代わりに会議のファイルを開いて読むこともしない
+- **中身を LocalLLM 限定にした案件**（`intent.yaml` の `classification.content_handling: local-only`。親の案件の印を含む。親のたどり方は「公開範囲」と同じ）には取り込まない。一覧も出さず、1行の案内だけを出す。親を確かめられないとき（`parent_scope` の案件が見つからない・台帳にあっても Layer を開けない）も同じで、`parent_scope` に親の Layer のパスを書くと確かめられる。AI が代わりに会議のファイルを開いて読むこともしない
 - Registry は読むだけ。intent・backlog・TODO の一覧・Stock・外部には、このスクリプトは書かない
 - 会議のファイルには、元の URL・絶対パス・アカウント名を見出しに書かない。**本文は URL の案内行を除いてそのまま入る**ので、Layer を git などで共有しているなら、書く前に共有してよい内容かを利用者に確かめる
 - 会議の本文を Context・wiki・native memory に写さない。Context に要約を書くときは要点だけにする。鍵・トークン・パスワード・口座番号は書かない

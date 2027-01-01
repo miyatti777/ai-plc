@@ -191,6 +191,21 @@ class IntakeTest(Base):
         res = intake.apply(self.root, meta["draft_id"], "Flow/2026/d/kakei", "owner", "OK", self.db, self.cfg)
         self.assertEqual(res["error"], "MEMBERSHIP_MISMATCH")
 
+    def test_parent_mismatch_stops_and_is_not_a_candidate(self):
+        for parent, child in (("private", "work"), ("work", "private")):
+            for source_vis in ("company", "private"):
+                with self.subTest(parent=parent, child=child, source=source_vis):
+                    (self.root / "Flow/2026/d/intent.yaml").write_text(
+                        json.dumps({"scope_id": "DEMO-UP", "membership": {"read_domain": parent}}), encoding="utf-8")
+                    (self.nomem / "intent.yaml").write_text(
+                        json.dumps({"scope_id": "DEMO-4", "membership": {"read_domain": child}}), encoding="utf-8")
+                    out = intake.candidates(self.root, "Hidamari のデモ動画を作る", self.db, source_vis=source_vis, cfg=self.cfg)
+                    self.assertNotIn("DEMO-4", [c["scope_id"] for c in out["candidates"]])
+                    meta = intake.draft(self.root, TACTIQ, None, "manual", source_vis, "main", None, self.db, self.cfg)
+                    res = intake.apply(self.root, meta["draft_id"], "Flow/2026/d/nomember", "owner", "OK", self.db, self.cfg)
+                    self.assertEqual(res["error"], "MEMBERSHIP_MISMATCH", res)
+                    self.assertFalse((self.nomem / "Documents").exists())
+
     def test_same_draft_two_layers_and_relative_ledger_paths(self):
         meta = intake.draft(self.root, TACTIQ, None, "manual", "company", "company-main", None, self.db, self.cfg)
         r1 = intake.apply(self.root, meta["draft_id"], "Flow/2026/d/hidamari-q4", "owner", "OK", self.db, self.cfg)

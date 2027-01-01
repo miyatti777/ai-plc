@@ -319,6 +319,111 @@ class VisibilityTest(Base):
         self.assertEqual(self.domain(layer=sub), "private")
         self.assertEqual(self.domain(layer=sub, db=None), "private")
 
+    def family(self, parent, child, sub=LAYER + "/sublayers/SG1", **more):
+        """親と、会議を取り込む子の Layer を作る。値は read_domain（None は書かない）。"""
+        self.intent({"scope_id": "DEMO-1", **({"membership": {"read_domain": parent}} if parent else {})})
+        self.intent({"scope_id": "DEMO-1-SG1", "inbound": {**self.INBOUND, "filters": {"keywords": ["アンケート"]}},
+                     **({"membership": {"read_domain": child}} if child else {}), **more}, sub)
+        return sub
+
+    def assert_stops(self, sub, db):
+        out = self.run_it(True, layer=sub, db=db)
+        self.assertEqual((out["exit_code"], out["candidates"], out["written"]), (2, [], []), out)
+        self.assertTrue(self.has_note(out, "MISMATCH", "親"), out)
+        self.assertFalse((self.root / sub / "Documents").exists())
+
+    def test_parent_and_child_mismatch_stops(self):
+        self.note("priv/2026-10-22 trip.md", "アンケートの旅行の相談\n")
+        self.cfg(replace=("lookback_days: 60", "lookback_days: 60, private_body_allowed: true"))
+        for parent, child in (("private", "work"), ("work", "private")):
+            for db in (self.db, None):
+                with self.subTest(parent=parent, child=child, db=bool(db)):
+                    self.assert_stops(self.family(parent, child), db)
+
+    def test_parent_and_child_match_or_one_side_only(self):
+        for parent, child, want in (("work", "work", "work"), ("private", "private", "private"), ("private", None, "private"),
+                                    (None, "work", "work"), (None, "private", "private")):
+            with self.subTest(parent=parent, child=child):
+                self.assertEqual(self.domain(layer=self.family(parent, child)), want)
+        self.assertEqual(len(self.run_it(True, layer=self.family("work", "work"))["written"]), 1)
+
+    def test_grandparent_mismatch_stops(self):
+        sub = self.family("private", "work", LAYER + "/sublayers/mid/sublayers/SG1")
+        self.intent({"scope_id": "DEMO-1-MID"}, LAYER + "/sublayers/mid")
+        self.assert_stops(sub, self.db)
+
+    def test_parent_in_another_folder_mismatch_stops(self):
+        """親が別のフォルダにあるとき: intent の parent_scope（パス・ID）、その親の親、台帳だけに書かれた親"""
+        sub = self.family("private", "work", "Flow/other/child", parent_scope=LAYER)
+        self.assert_stops(sub, None)
+        self.intent({"scope_id": "DEMO-5", "parent_scope": LAYER}, "Flow/other/mid")
+        self.family("private", "work", sub, parent_scope="Flow/other/mid")
+        self.assert_stops(sub, None)
+        self.sql("ALTER TABLE projects ADD COLUMN top_page_url; ALTER TABLE projects ADD COLUMN parent_scope;"
+                 f"INSERT INTO projects VALUES(1,'DEMO-1','x','{LAYER}',NULL),(2,'DEMO-1-SG1','y','{sub}',NULL);")
+        self.family("private", "work", sub, parent_scope="DEMO-1")
+        self.assert_stops(sub, self.db)
+        self.family("private", "work", sub, parent_scope=None)
+        self.assertEqual(self.domain(layer=sub), "work")
+        self.sql("UPDATE projects SET parent_scope='DEMO-1' WHERE scope_id='DEMO-1-SG1';")
+        self.assert_stops(sub, self.db)
+        self.family("private", None, sub)
+        self.assertEqual(self.domain(layer=sub), "private")
+
+    def test_folders_above_a_linked_parent_are_checked(self):
+        sub = self.family("work", "work", LAYER + "/sublayers/SG1", parent_scope="Flow/m/link")
+        (self.root / "Flow/m").mkdir()
+        (self.root / "Flow/m/link").symlink_to(self.root / LAYER)
+        self.intent({"scope_id": "DEMO-7", "membership": {"read_domain": "private"}}, "Flow/m")
+        self.assert_stops(sub, self.db)
+        self.intent({"scope_id": "DEMO-7", "classification": {"content_handling": "local-only"}}, "Flow/m")
+        out = self.run_it(True, layer=sub)
+        self.assertEqual((out["candidates"], out["written"]), ([], []))
+        self.assertTrue(self.has_note(out, "親", "LocalLLM 限定"))
+
+    def test_mismatch_stops_even_if_registry_membership_is_unreadable(self):
+        self.sql("DROP TABLE program_memberships;")
+        self.assert_stops(self.family("private", "work"), self.db)
+        self.assertIsNone(self.domain(layer=self.family("work", "work")))   # 食い違いが無ければ見出しだけ
+
+    def test_registry_parent_or_grandparent_that_cannot_be_checked_takes_nothing(self):
+        self.sql("ALTER TABLE projects ADD COLUMN top_page_url; ALTER TABLE projects ADD COLUMN parent_scope;"
+                 "INSERT INTO projects VALUES(2,'DEMO-1-SG1','y',NULL,'DEMO-GONE');")
+        sub = self.family(None, "work", "Flow/other/child")
+        for _ in range(2):
+            out = self.run_it(True, layer=sub)
+            self.assertEqual((out["candidates"], out["written"], out["exit_code"]), ([], [], 0))
+            self.assertTrue(self.has_note(out, "親の案件", "確かめられない"))
+            sub = self.family(None, "work", "Flow/other/child", parent_scope="Flow/other/up")   # 2回目は親の親
+            self.intent({"scope_id": "DEMO-9", "parent_scope": "DEMO-GONE"}, "Flow/other/up")
+        self.intent({"scope_id": "DEMO-9", "parent_scope": LAYER}, "Flow/other/up")
+        self.assertEqual(len(self.run_it(True, layer=sub)["written"]), 1)
+        self.intent({"scope_id": "DEMO-1", "classification": {"content_handling": "local-only"}})
+        self.assertEqual(self.run_it(layer=sub)["candidates"], [])
+
+    def test_parents_that_point_at_each_other_do_not_loop(self):
+        self.intent({"scope_id": "DEMO-1", "parent_scope": "Flow/other/up", "membership": {"read_domain": "work"}})
+        self.intent({"scope_id": "DEMO-9", "parent_scope": LAYER}, "Flow/other/up")
+        self.assertEqual(self.domain(), "work")
+
+    def test_a_looped_link_written_as_grandparent_is_a_note(self):
+        (self.root / "Flow/l1").symlink_to(self.root / "Flow/l2")
+        (self.root / "Flow/l2").symlink_to(self.root / "Flow/l1")
+        sub = self.family("work", "work")
+        self.intent({"scope_id": "DEMO-1", "parent_scope": "Flow/l1"})
+        out = self.run_it(True, layer=sub)
+        self.assertEqual((out["candidates"], out["written"]), ([], []))
+        self.assertTrue(self.has_note(out, "確かめられない"))
+
+    def test_registry_domain_is_used_for_the_comparison(self):
+        sub = self.family(None, "work")
+        self.sql("INSERT INTO projects VALUES(1,'DEMO-1','x'); INSERT INTO program_memberships VALUES(1,NULL,'prg_priv','aiplc_project','confirmed');")
+        self.assert_stops(sub, self.db)
+        self.family("private", None)   # 子は台帳で work と private の両方に属し、親は private
+        self.sql("INSERT INTO projects VALUES(2,'DEMO-1-SG1','y');"
+                 "INSERT INTO program_memberships VALUES(2,NULL,'prg_work','aiplc_project','confirmed'),(2,NULL,'prg_priv','aiplc_project','confirmed');")
+        self.assert_stops(sub, self.db)
+
     def test_private_layer(self):
         self.note("priv/2026-10-22 trip.md", "観葉植物の置き場の相談\n")
         self.intent({"scope_id": "DEMO-1", "membership": {"read_domain": "private"}, "inbound": self.INBOUND})
