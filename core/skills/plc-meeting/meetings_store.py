@@ -3,7 +3,7 @@
 - 1会議＝1ファイル。先頭の見出し（frontmatter）に情報源 id・item_id・hash など。元 URL・絶対パス・アカウントは書かない
 - 「もう書いたか」は書き先の Layer にあるファイルの見出しで決める。台帳 .ai-plc/inbound_ledger.jsonl は記録で、消しても判定は変わらない
 - 重複の判定は (情報源 id, account_binding, item_id, body) の組と content_sha256
-- 公開範囲の守り: private の情報源は read_domain が private の Layer だけ。公開範囲を決められない Layer は見出しだけ
+- 公開範囲の守り: private の情報源は read_domain が private の Layer だけ。公開範囲を決められない Layer は見出しだけ。親の案件と公開範囲が食い違う Layer には書かない
 - Registry は読むだけ
 """
 from __future__ import annotations
@@ -248,35 +248,85 @@ def _places(path: Path) -> list[Path]:
     return list(dict.fromkeys([seen, real] if seen.resolve() == real else [real]))
 
 
+class ParentUnknown(Exception):
+    """親の案件を確かめられない。理由を文で持つ。"""
+
+
+class ParentLocalOnly(Exception):
+    """親の案件に、台帳で LocalLLM 限定の印がある（Layer は開けない）。"""
+
+
+def _written_parent(value) -> str:
+    """parent_scope の値。文字で書いた none・null も「親なし」（空の文字を返す）。"""
+    parent = str(value or "").strip()
+    return "" if parent in ("null", "None", "none") else parent
+
+
+def _parent_in_registry(root: Path, db_path: Path | None, scope: str) -> str:
+    """台帳だけに書かれた親の ID。台帳を読めない・列が無いときは空。"""
+    if not scope or not db_path or not Path(db_path).is_file():
+        return ""
+    try:
+        with contextlib.closing(_open_ro(Path(db_path), root)) as con:
+            if "parent_scope" not in {r[1] for r in con.execute("PRAGMA table_info(projects)")}:
+                return ""
+            row = con.execute("SELECT parent_scope FROM projects WHERE scope_id=?", (scope,)).fetchone()
+            return _written_parent(row[0]) if row else ""
+    except sqlite3.Error:
+        return ""
+
+
+def _direct_parents(root: Path, layer_dir: Path, db_path: Path | None) -> list[Path]:
+    """この Layer の上のフォルダにある案件と、parent_scope（intent。無ければ台帳）の案件。"""
+    # Flow がリポジトリの外へのリンクなら、リポジトリから見た場所と、解いた後の場所の両方の上のフォルダを見る
+    rel = repo_rel(root, layer_dir)
+    here = list(dict.fromkeys(p for d in ([root / rel] if rel else []) + [layer_dir] for p in _places(d)))
+    above = list(dict.fromkeys(p for d in here for p in d.parents))
+    ups = [d for d in above if (d / "intent.yaml").is_file()]
+    intent = as_dict(yaml.safe_load((layer_dir / "intent.yaml").read_text(encoding="utf-8")))
+    parent = _written_parent(intent.get("parent_scope")) or _parent_in_registry(root, db_path, str(intent.get("scope_id") or ""))
+    if parent:
+        starts = [d for b in (*here, *above, root) for d in _places(b / parent) if (d / "intent.yaml").is_file()]
+        starts += [d for d in ups if _scope_id(d) == parent]
+        if not starts:
+            found, mark, top = _registry_parent(root, db_path, parent)
+            if mark:
+                raise ParentLocalOnly
+            if not found:
+                raise ParentUnknown("親の案件（parent_scope）が見つからず、LocalLLM 限定の印があるか確かめられない")
+            up = (root / str(top)).resolve() if top and "://" not in str(top) else None
+            if up is None or not (up / "intent.yaml").is_file() or _scope_id(up) != parent:   # 場所が空・移動済み・別の案件
+                raise ParentUnknown("親の案件（parent_scope）の intent.yaml を開けず、LocalLLM 限定の印があるか確かめられない"
+                                    "（parent_scope に親の Layer のパスを書くと確かめられる）")
+            starts = _places(root / str(top))
+        ups += [d for s in starts for d in (s, *s.parents) if (d / "intent.yaml").is_file()]   # リンクで書かれた親は、リンクのある場所の上も見る
+    return ups
+
+
+def parent_layers(root: Path, layer_dir: Path, db_path: Path | None) -> list[Path]:
+    """この Layer の親の案件を、親の親までたどった一覧（近い順。この Layer は含まない）。"""
+    seen, out, todo = {layer_dir.resolve()}, [], [layer_dir]
+    while todo:
+        for d in _direct_parents(root, todo.pop(0), db_path):
+            if d.resolve() not in seen:
+                seen.add(d.resolve())
+                out.append(d)
+                todo.append(d)
+    return out
+
+
 def local_only_reason(root: Path, layer_dir: Path, db_path: Path | None) -> str | None:
     """この Layer か親が、中身を LocalLLM 限定にした案件なら、その理由。違えば None。親を確かめられないときも理由を返す（取り込まない側）。"""
     try:
         if _marked(layer_dir):
             return "この案件は中身が LocalLLM 限定"
-        # Flow がリポジトリの外へのリンクなら、リポジトリから見た場所と、解いた後の場所の両方の上のフォルダを見る
-        rel = repo_rel(root, layer_dir)
-        here = list(dict.fromkeys(p for d in ([root / rel] if rel else []) + [layer_dir] for p in _places(d)))
-        above = list(dict.fromkeys(p for d in here for p in d.parents))
-        ups = [d for d in above if (d / "intent.yaml").is_file()]
-        parent = str(as_dict(yaml.safe_load((layer_dir / "intent.yaml").read_text(encoding="utf-8"))).get("parent_scope") or "").strip()
-        if parent not in ("", "null", "None", "none"):   # 文字で書いた none・null も「親なし」
-            starts = [d for b in (*here, *above, root) for d in _places(b / parent) if (d / "intent.yaml").is_file()]
-            starts += [d for d in ups if _scope_id(d) == parent]
-            if not starts:
-                found, mark, top = _registry_parent(root, db_path, parent)
-                if mark:
-                    return "親の案件の中身が LocalLLM 限定"
-                if not found:
-                    return "親の案件（parent_scope）が見つからず、LocalLLM 限定の印があるか確かめられない"
-                up = (root / str(top)).resolve() if top and "://" not in str(top) else None
-                if up is None or not (up / "intent.yaml").is_file() or _scope_id(up) != parent:   # 場所が空・移動済み・別の案件
-                    return ("親の案件（parent_scope）の intent.yaml を開けず、LocalLLM 限定の印があるか確かめられない"
-                            "（parent_scope に親の Layer のパスを書くと確かめられる）")
-                starts = _places(root / str(top))
-            ups += [d for s in starts for d in (s, *s.parents) if (d / "intent.yaml").is_file()]
-        if any(_marked(d) for d in dict.fromkeys(ups)):
+        if any(_marked(d) for d in parent_layers(root, layer_dir, db_path)):
             return "親の案件の中身が LocalLLM 限定"
-    except (OSError, ValueError, TypeError, RecursionError, yaml.YAMLError, sqlite3.Error) as e:
+    except ParentLocalOnly:
+        return "親の案件の中身が LocalLLM 限定"
+    except ParentUnknown as e:
+        return str(e)
+    except (OSError, ValueError, TypeError, RuntimeError, yaml.YAMLError, sqlite3.Error) as e:
         return f"親の案件に LocalLLM 限定の印があるか確かめられない（{type(e).__name__}）"
     return None
 
@@ -302,6 +352,9 @@ def _registry_domains(con, scope_id, program_uid) -> set[str]:
     return set()
 
 
+BOTH = "Registry の所属が work と private の両方にある"
+
+
 def _one_layer_domain(layer_dir: Path, con) -> tuple[str | None, str]:
     """1つの Layer だけを見る。con は業務Project の表のある Registry（無ければ None）。"""
     try:
@@ -314,7 +367,7 @@ def _one_layer_domain(layer_dir: Path, con) -> tuple[str | None, str]:
         return None, "MISMATCH: intent の membership.read_domain は work か private で書く"
     reg = _registry_domains(con, data.get("scope_id"), m.get("program_uid")) if con is not None else set()
     if len(reg) > 1:
-        return None, "Registry の所属が work と private の両方にある"
+        return None, BOTH
     if reg:
         reg_dom = reg.pop()
         if intent_dom and intent_dom != reg_dom:
@@ -327,7 +380,8 @@ def _one_layer_domain(layer_dir: Path, con) -> tuple[str | None, str]:
 
 def layer_read_domain(root: Path, layer_dir: Path, db_path: Path | None) -> tuple[str | None, str]:
     """(work | private | UNDIVIDED | None, 理由)。Registry の Program を正にし、無ければ intent の membership.read_domain を使う。
-    どちらにも無い SubLayer は親の Layer を見る。推測はしない。食い違いは理由を 'MISMATCH' で始めて返す（呼ぶ側が止める）。
+    親の案件も parent_layers でたどり、この Layer に無ければ親の値を使う。推測はしない。
+    Registry と intent・親と子の食い違いは、理由を 'MISMATCH' で始めて返す（呼ぶ側が止める）。
     業務Project の表が無い（DB が無い場合を含む）導入先では UNDIVIDED、表があるのに決められなければ None。"""
     con, unreadable = None, False
     try:
@@ -343,18 +397,29 @@ def layer_read_domain(root: Path, layer_dir: Path, db_path: Path | None) -> tupl
                     con.close()
                 con = None
         divided = con is not None
-        flow = (root / "Flow").resolve()
-        cur, why = layer_dir, ""
-        while cur != flow and cur.is_relative_to(flow):
-            if (cur / "intent.yaml").is_file():
-                try:
-                    dom, w = _one_layer_domain(cur, con)
-                except sqlite3.Error as e:
-                    return None, f"Registry の所属を読めない（{type(e).__name__}）"
-                if dom or w.startswith("MISMATCH"):
-                    return dom, w
-                why = why or w
-            cur = cur.parent
+        try:
+            parents = parent_layers(root, layer_dir, db_path)
+        except (ParentLocalOnly, ParentUnknown, OSError, ValueError, TypeError, RuntimeError, yaml.YAMLError, sqlite3.Error) as e:
+            return None, f"MISMATCH: 親の案件を確かめられず、公開範囲を比べられない（{type(e).__name__}）"
+        found, both, why, broken = [], False, "", ""   # found: (公開範囲, 理由)。この Layer、近い親の順
+        for d in (layer_dir, *parents):
+            try:
+                dom, w = _one_layer_domain(d, con)
+            except sqlite3.Error as e:   # intent どうしの食い違いだけは確かめる
+                broken = f"Registry の所属を読めない（{type(e).__name__}）"
+                dom, w = _one_layer_domain(d, None)
+            if w.startswith("MISMATCH"):
+                return dom, w if d == layer_dir else f"{w}（親の案件）"
+            if dom:
+                found.append((dom, w))
+            both = both or w == BOTH
+            why = why or w
+        if len({dom for dom, _ in found}) > 1 or (found and both):
+            return None, "MISMATCH: この案件と親の案件で公開範囲（read_domain）が食い違う"
+        if broken:
+            return None, broken
+        if found:
+            return found[0]
     finally:
         if con is not None:
             con.close()
